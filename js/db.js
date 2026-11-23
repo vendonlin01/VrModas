@@ -1,5 +1,6 @@
 // js/db.js - Cliente Seguro Sem Exposição de Credenciais e com Token JWT
 let instanciaSeguraSql = null;
+let redirecionandoSessaoExpirada = false;
 
 function obterTokenSessao() {
     try {
@@ -22,6 +23,18 @@ function obterTokenSessao() {
         console.warn('Erro ao recuperar token da sessão:', e.message);
     }
     return '';
+}
+
+function limparSessaoERedirecionarLogin() {
+    if (redirecionandoSessaoExpirada) return;
+    redirecionandoSessaoExpirada = true;
+
+    ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados', 'vr_admin_logado', 'usuarioLogado'].forEach(k => {
+        sessionStorage.removeItem(k);
+        localStorage.removeItem(k);
+    });
+
+    window.location.href = 'login.html';
 }
 
 async function getSql() {
@@ -48,6 +61,15 @@ async function getSql() {
                 const errData = await resposta.json().catch(() => ({}));
                 const mensagemErro = errData.error || errData.message || `Erro HTTP ${resposta.status}`;
                 const detalhe = errData.detalhe ? ` -> ${errData.detalhe}` : '';
+
+                if (
+                    (resposta.status === 401 || resposta.status === 403) &&
+                    /expirado|assinatura_invalida|sess[aã]o administrativa/i.test(`${mensagemErro} ${detalhe}`) &&
+                    window.location.pathname.includes('admin')
+                ) {
+                    limparSessaoERedirecionarLogin();
+                }
+
                 throw new Error(`${mensagemErro}${detalhe}`);
             }
 
