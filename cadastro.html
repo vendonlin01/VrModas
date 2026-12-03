@@ -3,10 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="robots" content="noindex">
     <title>Cadastro de Cliente - VR Modas</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23111111'/><text x='50%' y='66%' font-family='Arial, sans-serif' font-weight='900' font-size='48' fill='%23d4af37' text-anchor='middle'>VR</text></svg>">
     
     <link rel="stylesheet" href="./css/global.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
     
     <style>
@@ -129,6 +132,10 @@
             box-shadow: 0 0 8px rgba(212, 175, 55, 0.25);
         }
 
+        .campo-grupo input.campo-invalido {
+            border-color: #ff4444;
+        }
+
         .campo-grupo input::placeholder {
             color: #666;
             font-size: 12px;
@@ -226,39 +233,39 @@
             <p>Cadastre-se para acompanhar pedidos e agilizar compras.</p>
         </div>
 
-        <form id="form-cadastro-cliente">
+        <form id="form-cadastro-cliente" novalidate>
             <!-- DADOS PESSOAIS -->
             <div class="secao-titulo">👤 Dados Pessoais</div>
             <div class="grid-campos">
                 <div class="campo-grupo col-full">
                     <label for="cad-nome">Nome Completo *</label>
-                    <input type="text" id="cad-nome" placeholder="Ex: Maria Silva" required>
+                    <input type="text" id="cad-nome" name="name" placeholder="Ex: Maria Silva" autocomplete="name" maxlength="100" required>
                 </div>
 
                 <div class="campo-grupo">
                     <label for="cad-cpf">CPF *</label>
-                    <input type="text" id="cad-cpf" placeholder="000.000.000-00" maxlength="14" inputmode="numeric" required>
+                    <input type="text" id="cad-cpf" placeholder="000.000.000-00" maxlength="14" inputmode="numeric" autocomplete="off" required>
                 </div>
 
                 <div class="campo-grupo">
                     <label for="cad-nasc">Data Nascimento</label>
-                    <input type="date" id="cad-nasc">
+                    <input type="date" id="cad-nasc" autocomplete="bday">
                 </div>
 
                 <div class="campo-grupo">
                     <label for="cad-whatsapp">WhatsApp *</label>
-                    <input type="tel" id="cad-whatsapp" placeholder="(89) 99999-9999" maxlength="15" inputmode="tel" required>
+                    <input type="tel" id="cad-whatsapp" name="tel" placeholder="(89) 99999-9999" maxlength="15" inputmode="tel" autocomplete="tel-national" required>
                 </div>
 
                 <div class="campo-grupo">
                     <label for="cad-email">E-mail *</label>
-                    <input type="email" id="cad-email" placeholder="seuemail@exemplo.com" inputmode="email" required>
+                    <input type="email" id="cad-email" name="email" placeholder="seuemail@exemplo.com" inputmode="email" autocomplete="email" maxlength="120" required>
                 </div>
 
                 <div class="campo-grupo col-full">
                     <label for="cad-senha">Senha de Acesso *</label>
                     <div class="input-senha-wrapper">
-                        <input type="password" id="cad-senha" placeholder="Mínimo 6 caracteres" minlength="6" required>
+                        <input type="password" id="cad-senha" name="new-password" placeholder="Mínimo 6 caracteres" minlength="6" maxlength="128" autocomplete="new-password" required>
                         <button type="button" class="btn-olho-senha" id="toggle-cad-senha" aria-label="Mostrar ou ocultar senha" title="Mostrar senha">
                             <svg id="icone-olho-cad" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -274,27 +281,27 @@
             <div class="grid-campos">
                 <div class="campo-grupo">
                     <label for="cad-cep">CEP *</label>
-                    <input type="text" id="cad-cep" placeholder="00000-000" maxlength="9" inputmode="numeric" required>
+                    <input type="text" id="cad-cep" placeholder="00000-000" maxlength="9" inputmode="numeric" autocomplete="postal-code" required>
                 </div>
 
                 <div class="campo-grupo">
                     <label for="cad-bairro">Bairro *</label>
-                    <input type="text" id="cad-bairro" placeholder="Bairro" required>
+                    <input type="text" id="cad-bairro" placeholder="Bairro" maxlength="80" required>
                 </div>
 
                 <div class="campo-grupo col-full">
                     <label for="cad-rua">Rua / Logradouro *</label>
-                    <input type="text" id="cad-rua" placeholder="Ex: Av. Cândido Coelho" required>
+                    <input type="text" id="cad-rua" placeholder="Ex: Av. Cândido Coelho" autocomplete="address-line1" maxlength="120" required>
                 </div>
 
                 <div class="campo-grupo">
                     <label for="cad-numero">Número *</label>
-                    <input type="text" id="cad-numero" placeholder="Ex: 120 ou S/N" required>
+                    <input type="text" id="cad-numero" placeholder="Ex: 120 ou S/N" maxlength="10" required>
                 </div>
 
                 <div class="campo-grupo">
                     <label for="cad-cidade">Cidade / UF *</label>
-                    <input type="text" id="cad-cidade" placeholder="Cidade - UF" required>
+                    <input type="text" id="cad-cidade" placeholder="Cidade - UF" maxlength="80" required>
                 </div>
             </div>
 
@@ -307,15 +314,45 @@
     </div>
 
     <script>
+        // Validação real do CPF (dígitos verificadores)
+        function cpfValido(cpf) {
+            const c = String(cpf || '').replace(/\D/g, '');
+            if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+
+            let soma = 0;
+            for (let i = 0; i < 9; i++) soma += Number(c[i]) * (10 - i);
+            let digito = (soma * 10) % 11;
+            if (digito === 10) digito = 0;
+            if (digito !== Number(c[9])) return false;
+
+            soma = 0;
+            for (let i = 0; i < 10; i++) soma += Number(c[i]) * (11 - i);
+            digito = (soma * 10) % 11;
+            if (digito === 10) digito = 0;
+            return digito === Number(c[10]);
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
             const inputCpf = document.getElementById('cad-cpf');
             const inputWhats = document.getElementById('cad-whatsapp');
             const inputCep = document.getElementById('cad-cep');
             const inputSenha = document.getElementById('cad-senha');
+            const inputEmail = document.getElementById('cad-email');
             const btnOlhoSenha = document.getElementById('toggle-cad-senha');
             const iconeOlho = document.getElementById('icone-olho-cad');
             const form = document.getElementById('form-cadastro-cliente');
             const btnSubmit = document.getElementById('btn-submit-cad');
+            let enviandoCadastro = false;
+
+            function marcarErro(campo, mensagem) {
+                campo.classList.add('campo-invalido');
+                alert(mensagem);
+                campo.focus();
+            }
+
+            form.querySelectorAll('input').forEach(campo => {
+                campo.addEventListener('input', () => campo.classList.remove('campo-invalido'));
+            });
 
             // 0. BOTÃO OLHINHO (MOSTRAR / OCULTAR SENHA)
             if (btnOlhoSenha && inputSenha) {
@@ -349,6 +386,8 @@
             });
 
             // 3. MÁSCARA E BUSCA AUTOMÁTICA DE CEP (ViaCEP)
+            let ultimoCepBuscado = '';
+
             inputCep.addEventListener('input', (e) => {
                 let v = e.target.value.replace(/\D/g, '');
                 if (v.length > 8) v = v.slice(0, 8);
@@ -356,41 +395,74 @@
                 e.target.value = v;
 
                 const cepLimpo = v.replace(/\D/g, '');
-                if (cepLimpo.length === 8) {
-                    fetch(`https://viacep.com.br/ws/${cepLimpo}/json/`)
-                        .then(res => res.json())
-                        .then(dados => {
-                            if (!dados.erro) {
-                                document.getElementById('cad-rua').value = dados.logradouro || '';
-                                document.getElementById('cad-bairro').value = dados.bairro || '';
-                                document.getElementById('cad-cidade').value = `${dados.localidade} - ${dados.uf}`;
-                                document.getElementById('cad-numero').focus();
-                            }
-                        })
-                        .catch(() => {});
-                }
+                if (cepLimpo.length !== 8 || cepLimpo === ultimoCepBuscado) return;
+                ultimoCepBuscado = cepLimpo;
+
+                fetch(`https://viacep.com.br/ws/${cepLimpo}/json/`)
+                    .then(res => res.ok ? res.json() : null)
+                    .then(dados => {
+                        // Ignora respostas atrasadas de um CEP anterior
+                        if (!dados || dados.erro || cepLimpo !== ultimoCepBuscado) return;
+                        document.getElementById('cad-rua').value = String(dados.logradouro || '').slice(0, 120);
+                        document.getElementById('cad-bairro').value = String(dados.bairro || '').slice(0, 80);
+                        if (dados.localidade && dados.uf) {
+                            document.getElementById('cad-cidade').value = `${dados.localidade} - ${dados.uf}`;
+                        }
+                        document.getElementById('cad-numero').focus();
+                    })
+                    .catch(() => {});
             });
 
             // 4. GRAVAÇÃO SEGURA VIA API (/api/auth)
             form.addEventListener('submit', async (e) => {
                 e.preventDefault();
+                if (enviandoCadastro) return;
 
-                const cpfDigitos = inputCpf.value.replace(/\D/g, '');
-                if (cpfDigitos.length !== 11) {
-                    alert('Informe um CPF válido com 11 dígitos.');
-                    inputCpf.focus();
+                const nome = document.getElementById('cad-nome').value.trim();
+                const email = inputEmail.value.trim().toLowerCase();
+                const senha = inputSenha.value;
+                const whatsDigitos = inputWhats.value.replace(/\D/g, '');
+
+                if (nome.length < 3 || !nome.includes(' ')) {
+                    marcarErro(document.getElementById('cad-nome'), 'Informe seu nome completo (nome e sobrenome).');
                     return;
                 }
+                if (!cpfValido(inputCpf.value)) {
+                    marcarErro(inputCpf, 'CPF inválido. Confira os números digitados.');
+                    return;
+                }
+                if (whatsDigitos.length < 10 || whatsDigitos.length > 11) {
+                    marcarErro(inputWhats, 'Informe o WhatsApp com DDD. Ex: (89) 99999-9999');
+                    return;
+                }
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                    marcarErro(inputEmail, 'Informe um e-mail válido.');
+                    return;
+                }
+                if (senha.length < 6) {
+                    marcarErro(inputSenha, 'A senha precisa ter pelo menos 6 caracteres.');
+                    return;
+                }
+                if (inputCep.value.replace(/\D/g, '').length !== 8) {
+                    marcarErro(inputCep, 'Informe um CEP válido com 8 números.');
+                    return;
+                }
+                const obrigatoriosEndereco = ['cad-bairro', 'cad-rua', 'cad-numero', 'cad-cidade'];
+                for (const id of obrigatoriosEndereco) {
+                    const campo = document.getElementById(id);
+                    if (!campo.value.trim()) {
+                        marcarErro(campo, 'Preencha todos os campos do endereço.');
+                        return;
+                    }
+                }
 
+                enviandoCadastro = true;
                 btnSubmit.disabled = true;
                 btnSubmit.innerText = 'Gravando Cadastro...';
 
-                const nome = document.getElementById('cad-nome').value.trim();
                 const cpf = inputCpf.value.trim();
                 const dataNascimento = document.getElementById('cad-nasc').value || null;
                 const telefone = inputWhats.value.trim();
-                const email = document.getElementById('cad-email').value.trim().toLowerCase();
-                const senha = inputSenha.value;
 
                 const enderecoObj = {
                     cep: inputCep.value.trim(),
@@ -418,17 +490,20 @@
                         })
                     });
 
-                    const dados = await resposta.json();
+                    let dados = {};
+                    try {
+                        dados = await resposta.json();
+                    } catch (erroJson) {
+                        dados = { erro: 'Erro no servidor. Tente novamente em instantes.' };
+                    }
 
-                    if (!resposta.ok || !dados.sucesso) {
+                    if (!resposta.ok || !dados.sucesso || !dados.usuario) {
                         alert(dados.erro || 'Falha ao realizar cadastro.');
-                        btnSubmit.disabled = false;
-                        btnSubmit.innerText = 'Concluir Cadastro';
                         return;
                     }
 
                     // Limpa resíduos de sessões anteriores antes de gravar a nova
-                    ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados', 'vr_admin_logado', 'usuarioLogado'].forEach(chave => {
+                    ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados', 'vr_admin_logado', 'usuarioLogado', 'vr_modas_pedidos'].forEach(chave => {
                         sessionStorage.removeItem(chave);
                         localStorage.removeItem(chave);
                     });
@@ -455,11 +530,14 @@
                     localStorage.setItem('usuarioLogado', JSON.stringify(sessaoCliente));
 
                     alert('Cadastro concluído com sucesso! Bem-vindo(a) à VR Modas.');
-                    window.location.href = 'home.html';
+                    window.location.replace('home.html');
+                    return;
 
                 } catch (erro) {
                     console.error('Erro ao comunicar com a API:', erro);
                     alert('Erro ao conectar ao servidor. Verifique sua conexão e tente novamente.');
+                } finally {
+                    enviandoCadastro = false;
                     btnSubmit.disabled = false;
                     btnSubmit.innerText = 'Concluir Cadastro';
                 }

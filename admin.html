@@ -4,19 +4,31 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
     <title>Painel do Lojista - VR Modas</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23111111'/><text x='50%' y='66%' font-family='Arial, sans-serif' font-weight='900' font-size='48' fill='%23d4af37' text-anchor='middle'>VR</text></svg>">
 
     <link rel="stylesheet" href="./css/global.css">
     <link rel="stylesheet" href="./css/admin.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
 
-    <!-- Biblioteca de Gráficos do Dashboard -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Biblioteca de Gráficos do Dashboard (versão fixa) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
 
     <!-- GUARDA DE ROTA: Exige cargo administrativo E token JWT válido (não expirado) -->
     <script>
         (function () {
+            const CHAVES_SESSAO = ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados', 'vr_admin_logado', 'usuarioLogado'];
+
+            function limparSessao() {
+                CHAVES_SESSAO.forEach(k => {
+                    sessionStorage.removeItem(k);
+                    localStorage.removeItem(k);
+                });
+            }
+
             function tokenJwtExpirado(token) {
                 try {
                     const partes = String(token || '').split('.');
@@ -36,7 +48,7 @@
                     localStorage.getItem('vr_usuario_ativo') ||
                     localStorage.getItem('usuarioLogado') ||
                     '{}'
-                );
+                ) || {};
                 const adminLogado =
                     sessionStorage.getItem('vr_admin_logado') === 'true' ||
                     localStorage.getItem('vr_admin_logado') === 'true';
@@ -47,15 +59,13 @@
                 const role = String(usuarioAtivo.role || '').trim().toLowerCase();
                 const ehAdminOuOwner = role === 'admin' || role === 'owner';
 
-                if (!usuarioAtivo || !ehAdminOuOwner || !adminLogado || !tokenJwt || tokenJwtExpirado(tokenJwt)) {
-                    ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados', 'vr_admin_logado', 'usuarioLogado'].forEach(k => {
-                        sessionStorage.removeItem(k);
-                        localStorage.removeItem(k);
-                    });
-                    window.location.href = 'login.html';
+                if (!ehAdminOuOwner || !adminLogado || !tokenJwt || tokenJwtExpirado(tokenJwt)) {
+                    limparSessao();
+                    window.location.replace('login.html');
                 }
             } catch (e) {
-                window.location.href = 'login.html';
+                limparSessao();
+                window.location.replace('login.html');
             }
         })();
     </script>
@@ -155,7 +165,7 @@
                             <div class="linha-inputs">
                                 <div class="grupo-input">
                                     <label>Nome do Produto *</label>
-                                    <input type="text" id="nome-produto" placeholder="Ex: Vestido Midi Seda Dourada" required>
+                                    <input type="text" id="nome-produto" placeholder="Ex: Vestido Midi Seda Dourada" maxlength="120" required>
                                 </div>
                                 <div class="grupo-input">
                                     <label>Categoria / Departamento *</label>
@@ -182,7 +192,7 @@
 
                             <div class="grupo-input" style="margin-top: 12px;">
                                 <label>Descrição Detalhada da Peça</label>
-                                <textarea id="descricao-produto" rows="3" placeholder="Tecido, modelagem, caimento e detalhes exclusivos..."></textarea>
+                                <textarea id="descricao-produto" rows="3" maxlength="2000" placeholder="Tecido, modelagem, caimento e detalhes exclusivos..."></textarea>
                             </div>
                         </div>
 
@@ -220,9 +230,9 @@
                                 <label style="font-size: 12px; font-weight: 700; color: var(--dourado); display: block; margin-bottom: 8px; text-transform: uppercase;">Adicionar Cores & Estoque por Cor</label>
 
                                 <div style="display: flex; gap: 8px; align-items: center; width: 100%; box-sizing: border-box;">
-                                    <input type="text" id="input-nome-cor" placeholder="Ex: Azul" style="flex: 1.5; min-width: 0; background: #141414; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 6px; font-size: 13px; box-sizing: border-box;">
+                                    <input type="text" id="input-nome-cor" placeholder="Ex: Azul" maxlength="40" style="flex: 1.5; min-width: 0; background: #141414; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 6px; font-size: 13px; box-sizing: border-box;">
                                     <input type="number" id="input-qtd-cor" placeholder="Qtd" min="1" style="flex: 1; min-width: 0; max-width: 90px; background: #141414; border: 1px solid #333; color: #fff; padding: 10px 8px; border-radius: 6px; font-size: 13px; text-align: center; box-sizing: border-box;">
-                                    <button type="button" id="btn-adicionar-cor" style="flex-shrink: 0; width: 42px; height: 42px; background: var(--dourado); color: #000; border: none; border-radius: 6px; font-weight: 900; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(212, 175, 55, 0.3);" title="Adicionar Cor">+</button>
+                                    <button type="button" id="btn-adicionar-cor" style="flex-shrink: 0; width: 42px; height: 42px; background: var(--dourado); color: #000; border: none; border-radius: 6px; font-weight: 900; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(212, 175, 55, 0.3);" title="Adicionar Cor" aria-label="Adicionar cor">+</button>
                                 </div>
 
                                 <div id="lista-cores-adicionadas" style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; min-height: 25px;">
@@ -268,19 +278,21 @@
                                         <option value="1">1x sem juros</option>
                                         <option value="2">2x sem juros</option>
                                         <option value="3" selected>3x sem juros</option>
+                                        <option value="4">4x sem juros</option>
+                                        <option value="5">5x sem juros</option>
                                         <option value="6">6x sem juros</option>
                                         <option value="7">7x sem juros</option>
                                         <option value="8">8x sem juros</option>
                                         <option value="9">9x sem juros</option>
                                         <option value="10">10x sem juros</option>
                                         <option value="11">11x sem juros</option>
-                                        <option value="12">12 sem juros</option>
+                                        <option value="12">12x sem juros</option>
                                     </select>
                                 </div>
 
                                 <div class="grupo-input">
                                     <label>Taxa de Juros a.m. (%)</label>
-                                    <input type="number" id="taxa-juros" step="0.1" min="0" placeholder="2.99">
+                                    <input type="number" id="taxa-juros" step="0.1" min="0" max="20" placeholder="2.99">
                                 </div>
                             </div>
                         </div>
@@ -289,7 +301,7 @@
                             <h3 class="titulo-bloco">📸 5. Fotos da Peça</h3>
                             <div class="grupo-input">
                                 <label>Carregar Fotos</label>
-                                <input type="file" id="foto-produto" accept="image/*" class="input-file" multiple>
+                                <input type="file" id="foto-produto" accept="image/png, image/jpeg, image/webp" class="input-file" multiple>
                                 <div id="preview-fotos" class="container-previews" style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;"></div>
                             </div>
                         </div>
@@ -376,7 +388,7 @@
                                 <h3 id="modal-pedido-titulo" style="margin: 0; font-size: 16px; color: var(--dourado, #d4af37);">Detalhes do Pedido</h3>
                                 <small id="modal-pedido-data" style="color: #888; font-size: 11px;"></small>
                             </div>
-                            <button type="button" onclick="fecharModalDetalhesPedido()" style="background: none; border: none; color: #ff5252; font-size: 20px; cursor: pointer; font-weight: bold;">✕</button>
+                            <button type="button" onclick="fecharModalDetalhesPedido()" aria-label="Fechar detalhes" style="background: none; border: none; color: #ff5252; font-size: 20px; cursor: pointer; font-weight: bold;">✕</button>
                         </div>
 
                         <div style="background: #0d0d0d; border: 1px solid #252525; border-radius: 6px; padding: 12px; margin-bottom: 14px; font-size: 12px;">
@@ -413,28 +425,28 @@
                         <div class="linha-inputs">
                             <div class="grupo-input">
                                 <label>Título Principal do Banner</label>
-                                <input type="text" id="titulo-banner" placeholder="Ex: Nova Coleção de Inverno" required>
+                                <input type="text" id="titulo-banner" placeholder="Ex: Nova Coleção de Inverno" maxlength="80" required>
                             </div>
                             <div class="grupo-input">
                                 <label>Subtítulo / Descrição Rápida</label>
-                                <input type="text" id="subtitulo-banner" placeholder="Ex: Elegância que aquece todos os momentos" required>
+                                <input type="text" id="subtitulo-banner" placeholder="Ex: Elegância que aquece todos os momentos" maxlength="140" required>
                             </div>
                         </div>
 
                         <div class="linha-inputs">
                             <div class="grupo-input">
                                 <label>Texto do Botão</label>
-                                <input type="text" id="btn-texto-banner" placeholder="Ex: Ver Coleção" value="Ver Coleção" required>
+                                <input type="text" id="btn-texto-banner" placeholder="Ex: Ver Coleção" value="Ver Coleção" maxlength="30" required>
                             </div>
                             <div class="grupo-input">
                                 <label>Link de Destino do Botão</label>
-                                <input type="text" id="btn-link-banner" placeholder="Ex: produtos.html ou #vitrine" value="#vitrine" required>
+                                <input type="text" id="btn-link-banner" placeholder="Ex: produtos.html ou #vitrine" value="#vitrine" maxlength="200" required>
                             </div>
                         </div>
 
                         <div class="grupo-input">
                             <label>Imagem de Fundo do Banner</label>
-                            <input type="file" id="foto-banner" accept="image/*" class="input-file" required>
+                            <input type="file" id="foto-banner" accept="image/png, image/jpeg, image/webp" class="input-file" required>
                             <div id="preview-banner" class="container-previews"></div>
                         </div>
 
@@ -461,7 +473,7 @@
                             <div class="linha-inputs">
                                 <div class="grupo-input">
                                     <label for="config-whatsapp">WhatsApp Oficial de Suporte (com DDD e 55) *</label>
-                                    <input type="text" id="config-whatsapp" placeholder="Ex: 5589999999999" required>
+                                    <input type="text" id="config-whatsapp" placeholder="Ex: 5589999999999" inputmode="numeric" maxlength="15" required>
                                     <small style="color: var(--cinza-texto); font-size: 11px;">Digite apenas números com código do país (55) e DDD.</small>
                                 </div>
 
@@ -490,7 +502,7 @@
 
                             <div class="grupo-input">
                                 <label for="config-endereco-loja">Endereço da Loja Física (para Retirada)</label>
-                                <input type="text" id="config-endereco-loja" placeholder="Ex: Rua Exemplo, Nº 100 - Centro, São João do Piauí - PI">
+                                <input type="text" id="config-endereco-loja" maxlength="200" placeholder="Ex: Rua Exemplo, Nº 100 - Centro, São João do Piauí - PI">
                                 <small style="color: #777; font-size: 11px;">Mostrado ao cliente quando ele selecionar "Retirar na Loja".</small>
                             </div>
                         </div>
@@ -540,8 +552,8 @@
                             <div class="linha-inputs" style="margin-top: 12px;">
                                 <div class="grupo-input">
                                     <label for="config-gateway-public-key">Public Key / Client ID (Chave Pública - Opcional)</label>
-                                    <input type="text" id="config-gateway-public-key" placeholder="Ex: APP_USR-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
-                                    <small style="color: #777; font-size: 11px;">O Token Secreto (Access Token) deve ficar na Vercel em <strong>GATEWAY_ACCESS_TOKEN</strong>.</small>
+                                    <input type="text" id="config-gateway-public-key" autocomplete="off" placeholder="Ex: APP_USR-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+                                    <small style="color: #777; font-size: 11px;">O Token Secreto (Access Token) deve ficar na Vercel em <strong>GATEWAY_ACCESS_TOKEN</strong>. Nunca cole o token secreto aqui.</small>
                                 </div>
 
                                 <div class="grupo-input">
@@ -563,7 +575,7 @@
                             <div class="linha-inputs">
                                 <div class="grupo-input">
                                     <label>Código do Cupom *</label>
-                                    <input type="text" id="cupom-codigo" placeholder="Ex: BEMVINDA10" style="text-transform: uppercase;" required>
+                                    <input type="text" id="cupom-codigo" placeholder="Ex: BEMVINDA10" maxlength="30" pattern="[A-Za-z0-9_-]+" title="Use apenas letras, números, - ou _" style="text-transform: uppercase;" required>
                                 </div>
                                 <div class="grupo-input">
                                     <label>Tipo de Desconto *</label>
@@ -601,7 +613,7 @@
                             <button type="button" id="btn-exportar-backup" class="btn-salvar" style="background: #1976d2; max-width: 240px;">⬇️ Baixar Backup (.JSON)</button>
                             <label class="btn-salvar" style="background: #388e3c; max-width: 240px; text-align: center; cursor: pointer;">
                                 ⬆️ Restaurar Backup
-                                <input type="file" id="input-restaurar-backup" accept=".json" style="display: none;">
+                                <input type="file" id="input-restaurar-backup" accept=".json,application/json" style="display: none;">
                             </label>
                         </div>
                     </div>
@@ -669,17 +681,30 @@
     <script src="js/admin/configuracoes.js"></script>
     <script src="js/admin/dashboard.js"></script>
 
-    <!-- Logout -->
+    <!-- Webhook automático + Logout -->
     <script>
-        document.getElementById('btn-logout-admin').addEventListener('click', () => {
-            if (confirm("Deseja sair do painel administrativo?")) {
-                ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados', 'vr_admin_logado', 'usuarioLogado'].forEach(k => {
-                    sessionStorage.removeItem(k);
-                    localStorage.removeItem(k);
-                });
-                window.location.href = 'home.html';
+        (function () {
+            // URL do webhook acompanha o domínio real do site
+            const campoWebhook = document.getElementById('config-webhook-url');
+            if (campoWebhook && window.location.protocol === 'https:') {
+                campoWebhook.value = `${window.location.origin}/api/webhook-pagamento`;
             }
-        });
+
+            const btnLogout = document.getElementById('btn-logout-admin');
+            if (btnLogout) {
+                btnLogout.addEventListener('click', () => {
+                    if (confirm("Deseja sair do painel administrativo?")) {
+                        ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados',
+                         'vr_admin_logado', 'usuarioLogado', 'vr_modas_pedidos'
+                        ].forEach(k => {
+                            sessionStorage.removeItem(k);
+                            localStorage.removeItem(k);
+                        });
+                        window.location.replace('home.html');
+                    }
+                });
+            }
+        })();
     </script>
 </body>
 

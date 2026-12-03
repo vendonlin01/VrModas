@@ -4,39 +4,17 @@
 
 const CHAVE_SACOLA_STORAGE = 'vr_modas_sacola_itens';
 
-function escaparHtmlSacola(str) {
-    return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
+// Funções de proteção compartilhadas (definidas no js/db.js)
+const escaparHtmlSacola = vrEscaparHtml;
+const urlImagemSeguraSacola = vrUrlImagemSegura;
 
-function urlImagemSeguraSacola(src) {
-    const val = String(src || '').trim();
-    if (!val) return 'img/produto1.jpg';
-    if (
-        val.startsWith('data:image/png;base64,') ||
-        val.startsWith('data:image/jpeg;base64,') ||
-        val.startsWith('data:image/webp;base64,')
-    ) {
-        return val;
-    }
-    if (/^(https?:\/\/|\/|\.\/|img\/)/i.test(val)) {
-        return escaparHtmlSacola(val);
-    }
-    return 'img/produto1.jpg';
+function avisarSacola(mensagem) {
+    if (typeof window.mostrarToast === 'function') window.mostrarToast(mensagem);
 }
 
 function carregarItensSacolaStorage() {
-    try {
-        const raw = localStorage.getItem(CHAVE_SACOLA_STORAGE);
-        const arr = raw ? JSON.parse(raw) : [];
-        return Array.isArray(arr) ? arr : [];
-    } catch {
-        return [];
-    }
+    const arr = vrLerJson(localStorage, CHAVE_SACOLA_STORAGE, []);
+    return Array.isArray(arr) ? arr : [];
 }
 
 function salvarItensSacolaStorage(itens) {
@@ -48,12 +26,7 @@ function salvarItensSacolaStorage(itens) {
 }
 
 function obterConfigCheckoutLoja() {
-    let salvo = {};
-    try {
-        salvo = JSON.parse(localStorage.getItem('vr_modas_config') || '{}');
-    } catch {
-        salvo = {};
-    }
+    const salvo = vrLerJson(localStorage, 'vr_modas_config', {}) || {};
 
     const permitirEntrega = salvo.permitirEntrega !== undefined ? Boolean(salvo.permitirEntrega) : true;
     const permitirRetirada = salvo.permitirRetirada !== undefined ? Boolean(salvo.permitirRetirada) : true;
@@ -84,9 +57,9 @@ async function sincronizarConfigCheckoutNeon() {
             const mapa = {};
             configs.forEach(c => { mapa[c.chave] = c.valor; });
 
-            const anterior = JSON.parse(localStorage.getItem('vr_modas_config') || '{}');
+            const anterior = vrLerJson(localStorage, 'vr_modas_config', {}) || {};
             const atualizada = {
-                whatsapp: (mapa['whatsapp'] || anterior.whatsapp || '').replace(/\D/g, ''),
+                whatsapp: String(mapa['whatsapp'] || anterior.whatsapp || '').replace(/\D/g, ''),
                 email: mapa['email'] || anterior.email || '',
                 permitirEntrega: mapa['permitir_entrega'] !== undefined ? mapa['permitir_entrega'] === 'true' : (anterior.permitirEntrega ?? true),
                 permitirRetirada: mapa['permitir_retirada'] !== undefined ? mapa['permitir_retirada'] === 'true' : (anterior.permitirRetirada ?? true),
@@ -130,27 +103,22 @@ document.addEventListener('DOMContentLoaded', () => {
         btnFecharCarrinho.onclick = () => carrinhoLateral.classList.remove('aberto');
     }
 
+    // Esc fecha a sacola e a gaveta de favoritos
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (carrinhoLateral) carrinhoLateral.classList.remove('aberto');
+        const gavetaFav = document.getElementById('favoritos-lateral');
+        if (gavetaFav) gavetaFav.classList.remove('aberto');
+    });
+
     sincronizarConfigCheckoutNeon();
 
-    async function obterSqlSacolaSeguro() {
-        if (typeof window.getSql === 'function') {
-            const s = await window.getSql();
-            if (s) return s;
-        }
-        if (window.sql) return window.sql;
-        return null;
-    }
-
     function obterClienteAtual() {
-        try {
-            return JSON.parse(sessionStorage.getItem('vr_usuario_ativo')) ||
-                JSON.parse(localStorage.getItem('vr_usuario_ativo')) ||
-                JSON.parse(sessionStorage.getItem('vr_cliente_dados')) ||
-                JSON.parse(localStorage.getItem('vr_cliente_dados')) ||
-                null;
-        } catch {
-            return null;
-        }
+        return vrLerJson(sessionStorage, 'vr_usuario_ativo') ||
+            vrLerJson(localStorage, 'vr_usuario_ativo') ||
+            vrLerJson(sessionStorage, 'vr_cliente_dados') ||
+            vrLerJson(localStorage, 'vr_cliente_dados') ||
+            null;
     }
 
     function limparTextoCor(corRaw) {
@@ -208,6 +176,15 @@ document.addEventListener('DOMContentLoaded', () => {
     let clienteAtual = obterClienteAtual();
     let enderecoEntregaCustom = clienteAtual && clienteAtual.endereco ? formatarEnderecoParaTexto(clienteAtual.endereco) : '';
 
+    function calcularDesconto(subtotal) {
+        if (!cupomAtivo) return 0;
+        const valCupom = Math.max(0, Number(cupomAtivo.valor) || 0);
+        const desconto = cupomAtivo.tipo === 'porcentagem'
+            ? (subtotal * Math.min(100, valCupom)) / 100
+            : valCupom;
+        return Math.min(desconto, subtotal);
+    }
+
     function renderizarSacola() {
         salvarItensSacolaStorage(itensNoCarrinhoData);
 
@@ -218,7 +195,6 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        listaItens.innerHTML = '';
         totalCarrinho = 0;
         qtdItensCarrinho = 0;
 
@@ -231,7 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        itensNoCarrinhoData.forEach(item => {
+        listaItens.innerHTML = itensNoCarrinhoData.map(item => {
             item.cor = limparTextoCor(item.cor);
             const qtdNum = Math.max(1, parseInt(item.quantidade, 10) || 1);
             const precoNum = Math.max(0, Number(item.preco) || 0);
@@ -245,9 +221,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const corSegura = escaparHtmlSacola(item.cor);
             const imgSegura = urlImagemSeguraSacola(item.imagem);
 
-            listaItens.insertAdjacentHTML('beforeend', `
+            return `
                 <div class="item-na-sacola" data-idref="${idRefSeguro}" style="display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #222;">
-                    <img src="${imgSegura}" alt="${nomeSeguro}" style="width: 55px; height: 55px; object-fit: cover; border-radius: 6px; border: 1px solid #333; flex-shrink: 0;" onerror="this.src='img/produto1.jpg'">
+                    <img src="${imgSegura}" alt="${nomeSeguro}" loading="lazy" decoding="async" style="width: 55px; height: 55px; object-fit: cover; border-radius: 6px; border: 1px solid #333; flex-shrink: 0;" onerror="this.onerror=null;this.src='img/produto1.jpg'">
 
                     <div class="item-info" style="flex: 1; min-width: 0;">
                         <h4 style="font-size: 13px; margin: 0 0 3px 0; color: var(--branco, #fff); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${nomeSeguro}</h4>
@@ -256,15 +232,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
 
                     <div style="display: flex; align-items: center; gap: 6px; background: #141414; padding: 3px 6px; border-radius: 4px; border: 1px solid #333; flex-shrink: 0;">
-                        <button type="button" class="btn-sacola-qtd btn-sacola-menos" data-idref="${idRefSeguro}" style="background: none; border: none; color: #fff; font-size: 13px; cursor: pointer; padding: 0 3px; font-weight: bold;">-</button>
+                        <button type="button" class="btn-sacola-qtd btn-sacola-menos" data-idref="${idRefSeguro}" aria-label="Diminuir quantidade" style="background: none; border: none; color: #fff; font-size: 13px; cursor: pointer; padding: 0 3px; font-weight: bold;">-</button>
                         <span style="font-size: 12px; font-weight: bold; min-width: 12px; text-align: center;">${qtdNum}</span>
-                        <button type="button" class="btn-sacola-qtd btn-sacola-mais" data-idref="${idRefSeguro}" style="background: none; border: none; color: #fff; font-size: 13px; cursor: pointer; padding: 0 3px; font-weight: bold;">+</button>
+                        <button type="button" class="btn-sacola-qtd btn-sacola-mais" data-idref="${idRefSeguro}" aria-label="Aumentar quantidade" style="background: none; border: none; color: #fff; font-size: 13px; cursor: pointer; padding: 0 3px; font-weight: bold;">+</button>
                     </div>
 
-                    <button type="button" class="btn-remover" data-idref="${idRefSeguro}" style="background: none; color: #ff4444; border: none; cursor: pointer; font-size: 15px; padding: 4px; flex-shrink: 0;" title="Remover item">✕</button>
+                    <button type="button" class="btn-remover" data-idref="${idRefSeguro}" aria-label="Remover item" style="background: none; color: #ff4444; border: none; cursor: pointer; font-size: 15px; padding: 4px; flex-shrink: 0;" title="Remover item">✕</button>
                 </div>
-            `);
-        });
+            `;
+        }).join('');
 
         atualizarContadores(qtdItensCarrinho, totalCarrinho);
         renderizarOpcoesPagamento();
@@ -294,11 +270,7 @@ document.addEventListener('DOMContentLoaded', () => {
             metodoPagamentoSelecionado = metodosPermitidos[0].id;
         }
 
-        let valorDesconto = 0;
-        if (cupomAtivo) {
-            const valCupom = Number(cupomAtivo.valor) || 0;
-            valorDesconto = (cupomAtivo.tipo === 'porcentagem') ? (totalCarrinho * valCupom) / 100 : valCupom;
-        }
+        const valorDesconto = calcularDesconto(totalCarrinho);
         const totalFinalCalculado = Math.max(0, totalCarrinho - valorDesconto);
 
         clienteAtual = obterClienteAtual();
@@ -350,7 +322,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const htmlPagamento = `
             <div id="bloco-pagamento-sacola" style="background: #111; padding: 12px; border-radius: 8px; border: 1px solid #2a2a2a; margin-bottom: 12px;">
-                
+
                 <label style="font-size: 11px; text-transform: uppercase; color: var(--dourado, #d4af37); font-weight: 700; display: block; margin-bottom: 8px;">Como deseja receber seu pedido?</label>
                 <div style="display: flex; gap: 6px; margin-bottom: 10px;">
                     ${botoesEnvioHtml}
@@ -366,7 +338,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <small style="font-size: 10px; color: #777;">Destinatário: ${nomeClienteExibicao}</small>
 
                     <div id="form-alterar-endereco" style="display: none; margin-top: 8px; border-top: 1px dashed #333; padding-top: 8px;">
-                        <input type="text" id="input-novo-endereco" placeholder="Rua, Nº, Bairro, Cidade (CEP)" value="${escaparHtmlSacola(enderecoEntregaCustom)}" style="width: 100%; box-sizing: border-box; background: #0a0a0a; border: 1px solid #333; color: #fff; padding: 7px; border-radius: 4px; font-size: 11px; margin-bottom: 6px;">
+                        <input type="text" id="input-novo-endereco" maxlength="300" placeholder="Rua, Nº, Bairro, Cidade (CEP)" value="${escaparHtmlSacola(enderecoEntregaCustom)}" style="width: 100%; box-sizing: border-box; background: #0a0a0a; border: 1px solid #333; color: #fff; padding: 7px; border-radius: 4px; font-size: 16px; margin-bottom: 6px;">
                         <div style="display: flex; gap: 6px;">
                             <button type="button" id="btn-salvar-novo-endereco" style="flex: 1; background: var(--dourado, #d4af37); color: #000; border: none; padding: 6px; border-radius: 4px; font-size: 11px; font-weight: 700; cursor: pointer;">Salvar</button>
                             <button type="button" id="btn-cancelar-novo-endereco" style="background: #333; color: #fff; border: none; padding: 6px 10px; border-radius: 4px; font-size: 11px; cursor: pointer;">Cancelar</button>
@@ -383,7 +355,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ` : ''}
 
                 <div style="display: flex; gap: 6px; margin-bottom: 8px;">
-                    <input type="text" id="input-cupom-sacola" placeholder="Cupom de desconto" value="${cupomCodigoSeguro}" style="flex: 1; background: #0a0a0a; border: 1px solid #333; color: #fff; padding: 7px 10px; border-radius: 4px; font-size: 11px; text-transform: uppercase;">
+                    <input type="text" id="input-cupom-sacola" maxlength="30" placeholder="Cupom de desconto" value="${cupomCodigoSeguro}" style="flex: 1; background: #0a0a0a; border: 1px solid #333; color: #fff; padding: 7px 10px; border-radius: 4px; font-size: 16px; text-transform: uppercase;">
                     <button type="button" id="btn-aplicar-cupom-sacola" style="background: var(--dourado, #d4af37); color: #000; border: none; padding: 7px 12px; border-radius: 4px; font-weight: 700; font-size: 11px; cursor: pointer;">Aplicar</button>
                 </div>
                 ${cupomAtivo ? `<div style="color: #4caf50; font-size: 11px; margin-bottom: 8px; font-weight: 700;">✓ Cupom ${cupomCodigoSeguro} aplicado (-R$ ${valorDesconto.toFixed(2)})</div>` : ''}
@@ -417,71 +389,65 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btnEditarEnd && formAltEnd) {
             btnEditarEnd.onclick = () => { formAltEnd.style.display = 'block'; inputNovoEnd?.focus(); };
         }
-        if (document.getElementById('btn-cancelar-novo-endereco')) {
-            document.getElementById('btn-cancelar-novo-endereco').onclick = () => { formAltEnd.style.display = 'none'; };
+        const btnCancelarEnd = document.getElementById('btn-cancelar-novo-endereco');
+        if (btnCancelarEnd && formAltEnd) {
+            btnCancelarEnd.onclick = () => { formAltEnd.style.display = 'none'; };
         }
-        if (document.getElementById('btn-salvar-novo-endereco')) {
-            document.getElementById('btn-salvar-novo-endereco').onclick = () => {
-                enderecoEntregaCustom = inputNovoEnd.value.trim().slice(0, 300) || 'A combinar na entrega';
+        const btnSalvarEnd = document.getElementById('btn-salvar-novo-endereco');
+        if (btnSalvarEnd && inputNovoEnd && formAltEnd) {
+            btnSalvarEnd.onclick = () => {
+                const novo = inputNovoEnd.value.trim().slice(0, 300);
+                if (novo.length < 8) {
+                    avisarSacola('Informe o endereço completo (rua, número, bairro e cidade).');
+                    inputNovoEnd.focus();
+                    return;
+                }
+                enderecoEntregaCustom = novo;
                 formAltEnd.style.display = 'none';
                 const txtEnd = document.getElementById('texto-endereco-sacola');
                 if (txtEnd) txtEnd.innerText = enderecoEntregaCustom;
-                if (typeof mostrarToast === 'function') mostrarToast("Endereço atualizado!");
+                avisarSacola('Endereço atualizado!');
             };
         }
 
         const btnCupom = document.getElementById('btn-aplicar-cupom-sacola');
         if (btnCupom) {
             btnCupom.onclick = async function () {
-                const codDigitado = document.getElementById('input-cupom-sacola').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                const codDigitado = document.getElementById('input-cupom-sacola').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
                 if (!codDigitado) {
-                    alert("Digite o código do cupom.");
+                    avisarSacola('Digite o código do cupom.');
                     return;
                 }
 
                 btnCupom.disabled = true;
-                btnCupom.innerText = "...";
+                btnCupom.innerText = '...';
 
                 try {
-                    const sql = await obterSqlSacolaSeguro();
-                    let cupomAchado = null;
+                    const sql = await getSql();
+                    const resCupom = await sql`
+                        SELECT * FROM cupons
+                        WHERE UPPER(codigo) = ${codDigitado} AND ativo = true
+                        LIMIT 1;
+                    `;
 
-                    if (sql) {
-                        const resCupom = await sql`
-                            SELECT * FROM cupons 
-                            WHERE UPPER(codigo) = ${codDigitado} AND ativo = true 
-                            LIMIT 1;
-                        `;
-                        if (Array.isArray(resCupom) && resCupom.length > 0) {
-                            cupomAchado = {
-                                id: resCupom[0].id,
-                                codigo: resCupom[0].codigo,
-                                tipo: resCupom[0].tipo,
-                                valor: parseFloat(resCupom[0].valor)
-                            };
-                        }
-                    }
-
-                    if (!cupomAchado) {
-                        const cuponsLocais = JSON.parse(localStorage.getItem('vr_modas_cupons')) || [];
-                        cupomAchado = cuponsLocais.find(c => String(c.codigo).toUpperCase() === codDigitado);
-                    }
-
-                    if (cupomAchado) {
-                        cupomAtivo = cupomAchado;
-                        if (typeof mostrarToast === 'function') mostrarToast(`Cupom ${cupomAchado.codigo} aplicado!`);
+                    if (Array.isArray(resCupom) && resCupom.length > 0) {
+                        cupomAtivo = {
+                            id: resCupom[0].id,
+                            codigo: resCupom[0].codigo,
+                            tipo: resCupom[0].tipo,
+                            valor: parseFloat(resCupom[0].valor)
+                        };
+                        avisarSacola(`Cupom ${cupomAtivo.codigo} aplicado!`);
                         renderizarOpcoesPagamento();
                     } else {
-                        alert("Cupom inválido ou expirado.");
+                        alert('Cupom inválido ou expirado.');
                     }
                 } catch (err) {
-                    console.error("Erro ao validar cupom:", err);
-                    alert("Erro ao verificar cupom. Tente novamente.");
+                    console.error('Erro ao validar cupom:', err);
+                    alert('Erro ao verificar cupom. Tente novamente.');
                 } finally {
-                    if (btnCupom) {
-                        btnCupom.disabled = false;
-                        btnCupom.innerText = "Aplicar";
-                    }
+                    btnCupom.disabled = false;
+                    btnCupom.innerText = 'Aplicar';
                 }
             };
         }
@@ -500,52 +466,45 @@ document.addEventListener('DOMContentLoaded', () => {
         if (valorEl) valorEl.innerText = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     }
 
+    // ========== ADICIONAR À SACOLA (página de detalhes) ==========
     const btnAdicionarSacola = document.getElementById('btn-adicionar-sacola');
     if (btnAdicionarSacola) {
         btnAdicionarSacola.onclick = () => {
             const urlParams = new URLSearchParams(window.location.search);
-            const produtoIdNaUrl = urlParams.get('id');
-            let produtosAtuais = [];
-            try {
-                produtosAtuais = JSON.parse(localStorage.getItem('vr_modas_db')) || [];
-            } catch {
-                produtosAtuais = [];
-            }
+            const produtoIdNaUrl = String(urlParams.get('id') || '').trim();
 
+            // 1º a peça já carregada pelo detalhes.js; 2º o cache do catálogo
             let prodRef = null;
-            if (produtoIdNaUrl) {
-                prodRef = produtosAtuais.find(p => String(p.id).trim() === String(produtoIdNaUrl).trim());
-            }
-            if (!prodRef && produtosAtuais.length > 0) {
-                prodRef = produtosAtuais[0];
+            if (window.produtoDetalheAtual && String(window.produtoDetalheAtual.id) === produtoIdNaUrl) {
+                prodRef = window.produtoDetalheAtual;
+            } else if (produtoIdNaUrl) {
+                const produtosAtuais = vrLerJson(localStorage, 'vr_modas_db', []);
+                prodRef = (Array.isArray(produtosAtuais) ? produtosAtuais : [])
+                    .find(p => String(p.id).trim() === produtoIdNaUrl) || null;
             }
 
-            if (!prodRef || !prodRef.id) {
-                alert("Não foi possível identificar o produto. Atualize a página e tente novamente.");
+            if (!prodRef || prodRef.id === undefined || prodRef.id === null) {
+                alert('Não foi possível identificar o produto. Atualize a página e tente novamente.');
                 return;
             }
 
-            const estoqueMax = Math.max(0, parseInt(prodRef.estoque || 10, 10));
+            const estoqueLido = parseInt(prodRef.estoque, 10);
+            const estoqueMax = Number.isNaN(estoqueLido) ? 10 : Math.max(0, estoqueLido);
             if (estoqueMax <= 0) {
-                alert("Este produto está esgotado no momento.");
+                alert('Este produto está esgotado no momento.');
                 return;
             }
 
-            const nomeStr = document.getElementById('detalhe-nome')?.innerText || prodRef.nome || 'Peça VR Modas';
+            const nomeStr = prodRef.nome || document.getElementById('detalhe-nome')?.innerText || 'Peça VR Modas';
             const tamSelecionado = document.querySelector('input[name="tamanho"]:checked')?.value || 'Padrão';
-            const corBruta = document.querySelector('input[name="cor"]:checked')?.value || 'Padrão';
-            const corSelecionada = limparTextoCor(corBruta);
+            const corSelecionada = limparTextoCor(document.querySelector('input[name="cor"]:checked')?.value || 'Padrão');
+            const precoCobrado = vrPrecoEfetivo(prodRef);
 
-            let precoCobrado = Number(prodRef.preco || 0);
-            if (prodRef.precoPromocional && Number(prodRef.precoPromocional) < Number(prodRef.preco)) {
-                precoCobrado = Number(prodRef.precoPromocional);
-            }
-
-            const imgEl = document.getElementById('detalhe-img');
-            const fotoAtual = imgEl ? imgEl.src : (prodRef.imagem || 'img/produto1.jpg');
+            const fotosProd = parseListaSeguraDb(prodRef.imagens, []);
+            const fotoAtual = fotosProd[0] || prodRef.imagem || 'img/produto1.jpg';
 
             const inputQtd = document.getElementById('qtd-produto');
-            let qtd = parseInt(inputQtd?.value || inputQtd?.innerText || '1', 10);
+            let qtd = parseInt(inputQtd?.value || '1', 10);
             if (isNaN(qtd) || qtd < 1) qtd = 1;
             if (qtd > estoqueMax) qtd = estoqueMax;
 
@@ -556,20 +515,21 @@ document.addEventListener('DOMContentLoaded', () => {
             );
 
             if (itemExistente) {
+                itemExistente.estoqueMax = estoqueMax;
                 if (itemExistente.quantidade + qtd <= estoqueMax) {
                     itemExistente.quantidade += qtd;
                 } else {
                     itemExistente.quantidade = estoqueMax;
-                    alert(`Quantidade ajustada para o estoque máximo disponível (${estoqueMax} un).`);
+                    avisarSacola(`Quantidade ajustada ao estoque disponível (${estoqueMax} un).`);
                 }
             } else {
                 itensNoCarrinhoData.push({
-                    idRef: Date.now(),
+                    idRef: `${Date.now()}${Math.floor(Math.random() * 1000)}`,
                     idProduto: prodRef.id,
                     nome: nomeStr,
                     preco: precoCobrado,
                     quantidade: qtd,
-                    estoqueMax: estoqueMax,
+                    estoqueMax,
                     tamanho: tamSelecionado,
                     cor: corSelecionada,
                     imagem: fotoAtual
@@ -578,7 +538,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             renderizarSacola();
             if (carrinhoLateral) carrinhoLateral.classList.add('aberto');
-            if (typeof mostrarToast === 'function') mostrarToast("Peça adicionada à sua sacola!");
+            avisarSacola('Peça adicionada à sua sacola!');
         };
     }
 
@@ -591,11 +551,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!item) return;
 
             if (btn.classList.contains('btn-sacola-mais')) {
-                if (item.quantidade < item.estoqueMax) {
+                const limite = Math.max(1, parseInt(item.estoqueMax, 10) || 10);
+                if (item.quantidade < limite) {
                     item.quantidade += 1;
                     renderizarSacola();
                 } else {
-                    alert(`Não é possível adicionar mais unidades. Estoque disponível: ${item.estoqueMax}.`);
+                    avisarSacola(`Estoque disponível: ${limite} unidade(s).`);
                 }
             } else if (btn.classList.contains('btn-sacola-menos')) {
                 if (item.quantidade > 1) {
@@ -611,11 +572,13 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
+    // ========== CONFERÊNCIA AUTOMÁTICA DO PAGAMENTO ==========
     function iniciarMonitoramentoConfirmacaoBanco(pedidoId) {
         if (intervaloVerificacaoPagamento) clearInterval(intervaloVerificacaoPagamento);
         let tentativas = 0;
 
         intervaloVerificacaoPagamento = setInterval(async () => {
+            if (document.hidden) return; // não gasta internet com a aba escondida
             tentativas++;
             if (tentativas > 60) {
                 clearInterval(intervaloVerificacaoPagamento);
@@ -636,7 +599,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
             } catch {
-                // Ignora falhas momentâneas de rede durante polling
+                // Ignora falhas momentâneas de rede
             }
         }, 4000);
     }
@@ -646,6 +609,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!modal) {
             modal = document.createElement('div');
             modal.id = 'modal-pedido-sucesso';
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-modal', 'true');
             modal.style.cssText = `
                 position: fixed; inset: 0; background: rgba(0,0,0,0.85);
                 display: flex; align-items: center; justify-content: center;
@@ -667,17 +632,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
         let blocoGatewayHtml = '';
         if (cobranca?.qrCodeBase64 || cobranca?.pixCopiaECola) {
+            const qrValido = /^[A-Za-z0-9+/=]+$/.test(String(cobranca.qrCodeBase64 || ''));
             blocoGatewayHtml = `
                 <div style="background:#0f1410; border:1px solid rgba(212,175,55,0.45); padding:12px; border-radius:6px; margin-bottom:14px; text-align:center;">
                     <div style="color:var(--dourado, #d4af37); font-weight:700; font-size:12px; margin-bottom:8px;">💠 Escaneie o QR Code ou copie o Pix</div>
-                    ${cobranca.qrCodeBase64 ? `<img src="data:image/png;base64,${escaparHtmlSacola(cobranca.qrCodeBase64)}" alt="QR Code Pix" style="width:165px; height:165px; background:#fff; padding:6px; border-radius:6px; margin-bottom:8px;">` : ''}
+                    ${qrValido ? `<img src="data:image/png;base64,${cobranca.qrCodeBase64}" alt="QR Code Pix" style="width:165px; height:165px; background:#fff; padding:6px; border-radius:6px; margin-bottom:8px;">` : ''}
                     ${cobranca.pixCopiaECola ? `
-                        <input type="text" readonly value="${escaparHtmlSacola(cobranca.pixCopiaECola)}" style="width:100%; box-sizing:border-box; background:#090909; border:1px solid #333; color:#ccc; padding:7px; border-radius:4px; font-size:11px; margin-bottom:6px;">
+                        <input type="text" readonly value="${escaparHtmlSacola(cobranca.pixCopiaECola)}" aria-label="Código Pix Copia e Cola" style="width:100%; box-sizing:border-box; background:#090909; border:1px solid #333; color:#ccc; padding:7px; border-radius:4px; font-size:11px; margin-bottom:6px;">
                         <button type="button" id="btn-copiar-pix-gateway" style="width:100%; background:var(--dourado, #d4af37); color:#000; border:none; padding:8px; border-radius:4px; font-size:11px; font-weight:800; cursor:pointer;">📋 Copiar Código Pix</button>
                     ` : ''}
                 </div>
             `;
-        } else if (cobranca?.ticketUrl && /^https?:\/\//i.test(cobranca.ticketUrl)) {
+        } else if (cobranca?.ticketUrl && /^https:\/\//i.test(cobranca.ticketUrl)) {
             blocoGatewayHtml = `
                 <div style="background:#101620; border:1px solid rgba(79,195,247,0.45); padding:12px; border-radius:6px; margin-bottom:14px; text-align:center;">
                     <a href="${escaparHtmlSacola(cobranca.ticketUrl)}" target="_blank" rel="noopener noreferrer" style="display:block; background:#4fc3f7; color:#000; padding:9px; border-radius:4px; font-weight:800; font-size:12px; text-decoration:none;">💳 Concluir Pagamento no Gateway Seguro</a>
@@ -743,26 +709,43 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // ========== FINALIZAR COMPRA ==========
     const btnFinalizarCompra = document.getElementById('btn-finalizar-compra') || document.querySelector('.btn-finalizar');
     if (btnFinalizarCompra) {
         btnFinalizarCompra.onclick = async () => {
+            if (btnFinalizarCompra.disabled) return;
+
             if (itensNoCarrinhoData.length === 0) {
-                if (typeof mostrarToast === 'function') mostrarToast("Adicione produtos na sacola antes de finalizar.");
+                avisarSacola('Adicione produtos na sacola antes de finalizar.');
                 return;
             }
 
             const cfg = obterConfigCheckoutLoja();
+
+            // Entrega em casa exige endereço
+            if (tipoEnvioSelecionado === 'entrega' && !String(enderecoEntregaCustom || '').trim()) {
+                const formAltEnd = document.getElementById('form-alterar-endereco');
+                if (formAltEnd) {
+                    formAltEnd.style.display = 'block';
+                    document.getElementById('input-novo-endereco')?.focus();
+                }
+                avisarSacola('Informe o endereço de entrega para continuar.');
+                return;
+            }
+
             btnFinalizarCompra.disabled = true;
-            btnFinalizarCompra.innerText = "Validando Pedido...";
+            btnFinalizarCompra.innerText = 'Validando Pedido...';
 
             const clienteSessao = obterClienteAtual();
-            const clienteNome = clienteSessao ? clienteSessao.nome : "Cliente Visitante";
-            const clienteEmail = clienteSessao ? (clienteSessao.email || "") : "";
-            const clienteWhats = (clienteSessao && (clienteSessao.whatsapp || clienteSessao.telefone)) ? (clienteSessao.whatsapp || clienteSessao.telefone) : "Não informado";
+            const clienteNome = clienteSessao ? clienteSessao.nome : 'Cliente Visitante';
+            const clienteEmail = clienteSessao ? (clienteSessao.email || '') : '';
+            const clienteWhats = (clienteSessao && (clienteSessao.whatsapp || clienteSessao.telefone))
+                ? (clienteSessao.whatsapp || clienteSessao.telefone)
+                : 'Não informado';
 
             const clienteEndereco = (tipoEnvioSelecionado === 'retirada')
-                ? (cfg.enderecoLoja ? `Retirada na Loja: ${cfg.enderecoLoja}` : "Retirada na Loja Física")
-                : (enderecoEntregaCustom || "A combinar na entrega");
+                ? (cfg.enderecoLoja ? `Retirada na Loja: ${cfg.enderecoLoja}` : 'Retirada na Loja Física')
+                : enderecoEntregaCustom;
 
             const itensEnvio = itensNoCarrinhoData.map(it => ({
                 idProduto: it.idProduto,
@@ -771,10 +754,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 cor: limparTextoCor(it.cor)
             }));
 
+            const headers = { 'Content-Type': 'application/json' };
+            const token = typeof obterTokenSessao === 'function' ? obterTokenSessao() : '';
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+
             try {
                 const resposta = await fetch('/api/finalizar-pedido', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers,
                     body: JSON.stringify({
                         itens: itensEnvio,
                         cupomCodigo: cupomAtivo ? cupomAtivo.codigo : null,
@@ -787,38 +774,42 @@ document.addEventListener('DOMContentLoaded', () => {
                     })
                 });
 
-                const dadosServidor = await resposta.json();
+                const dadosServidor = await resposta.json().catch(() => ({}));
 
                 if (!resposta.ok || !dadosServidor.sucesso) {
-                    const msgErro = dadosServidor.detalhe
-                        ? `${dadosServidor.erro}\n(${dadosServidor.detalhe})`
-                        : (dadosServidor.erro || "Não foi possível finalizar o pedido.");
-                    alert(msgErro);
+                    alert(dadosServidor.erro || 'Não foi possível finalizar o pedido.');
+                    // Estoque pode ter mudado: atualiza o catálogo
+                    if (resposta.status === 409 || resposta.status === 400) {
+                        sincronizarProdutosNeon(true);
+                    }
                     return;
                 }
 
                 const agora = new Date();
                 const dataHora = `${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
-                const numeroPedido = `#VR-${dadosServidor.idPedido}`;
 
                 const novoPedido = {
                     id: dadosServidor.idPedido,
-                    codigo: numeroPedido,
+                    codigo: `#VR-${dadosServidor.idPedido}`,
                     data: dataHora,
                     cliente: { nome: clienteNome, whatsapp: clienteWhats, endereco: clienteEndereco },
                     itens: dadosServidor.itensValidados,
                     formaPagamento: metodoPagamentoSelecionado.toUpperCase(),
                     cupom: dadosServidor.cupomConfirmado,
                     total: dadosServidor.totalReal,
-                    status: "Pendente"
+                    status: 'Pendente'
                 };
 
-                const pedidosAtuais = JSON.parse(localStorage.getItem('vr_modas_pedidos')) || [];
-                pedidosAtuais.unshift(novoPedido);
-                localStorage.setItem('vr_modas_pedidos', JSON.stringify(pedidosAtuais));
+                try {
+                    const pedidosAtuais = vrLerJson(localStorage, 'vr_modas_pedidos', []);
+                    const lista = Array.isArray(pedidosAtuais) ? pedidosAtuais : [];
+                    lista.unshift(novoPedido);
+                    localStorage.setItem('vr_modas_pedidos', JSON.stringify(lista.slice(0, 30)));
+                } catch (e) { /* cache cheio: segue sem salvar */ }
 
+                // Estoque mudou: atualiza o catálogo na hora (ignora o cache de 60 s)
                 if (typeof sincronizarProdutosNeon === 'function') {
-                    await sincronizarProdutosNeon();
+                    await sincronizarProdutosNeon(true);
                 }
 
                 itensNoCarrinhoData = [];
@@ -829,11 +820,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 exibirConfirmacaoNoSite(novoPedido, dadosServidor.cobranca || {});
             } catch (erroRede) {
-                console.error("Erro ao comunicar com checkout seguro:", erroRede);
-                alert("Falha de conexão ao finalizar o pedido. Verifique sua internet e tente novamente.");
+                console.error('Erro ao comunicar com checkout seguro:', erroRede);
+                alert('Falha de conexão ao finalizar o pedido. Verifique sua internet e tente novamente.');
             } finally {
                 btnFinalizarCompra.disabled = false;
-                btnFinalizarCompra.innerText = "Finalizar Compra";
+                btnFinalizarCompra.innerText = 'Finalizar Compra';
             }
         };
     }

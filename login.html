@@ -3,10 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="robots" content="noindex">
     <title>Entrar - VR Modas</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23111111'/><text x='50%' y='66%' font-family='Arial, sans-serif' font-weight='900' font-size='48' fill='%23d4af37' text-anchor='middle'>VR</text></svg>">
     
     <link rel="stylesheet" href="./css/global.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
     
     <style>
@@ -216,16 +219,16 @@
         <h1>Acesse sua Conta</h1>
         <p>Informe suas credenciais para entrar no sistema.</p>
 
-        <form id="form-login">
+        <form id="form-login" novalidate>
             <div class="campo-grupo">
                 <label for="login-email">E-mail</label>
-                <input type="email" id="login-email" placeholder="seuemail@exemplo.com" inputmode="email" required>
+                <input type="email" id="login-email" name="email" placeholder="seuemail@exemplo.com" inputmode="email" autocomplete="username" maxlength="120" required>
             </div>
 
             <div class="campo-grupo">
                 <label for="login-senha">Senha</label>
                 <div class="input-senha-wrapper">
-                    <input type="password" id="login-senha" placeholder="Digite sua senha" required>
+                    <input type="password" id="login-senha" name="password" placeholder="Digite sua senha" autocomplete="current-password" maxlength="128" required>
                     <button type="button" class="btn-olho-senha" id="toggle-login-senha" aria-label="Mostrar ou ocultar senha" title="Mostrar senha">
                         <svg id="icone-olho-login" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -236,7 +239,7 @@
             </div>
 
             <button type="submit" class="btn-entrar" id="btn-submit">Entrar</button>
-            <div id="msg-erro" class="msg-erro">E-mail ou senha incorretos!</div>
+            <div id="msg-erro" class="msg-erro" role="alert">E-mail ou senha incorretos!</div>
         </form>
 
         <div class="login-footer">
@@ -252,25 +255,45 @@
         const btnOlhoLogin = document.getElementById('toggle-login-senha');
         const iconeOlhoLogin = document.getElementById('icone-olho-login');
 
+        const SVG_OLHO_ABERTO = '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>';
+        const SVG_OLHO_FECHADO = '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>';
+
+        function esconderSenha() {
+            inputLoginSenha.type = 'password';
+            btnOlhoLogin.title = 'Mostrar senha';
+            iconeOlhoLogin.innerHTML = SVG_OLHO_ABERTO;
+        }
+
         if (btnOlhoLogin && inputLoginSenha) {
             btnOlhoLogin.addEventListener('click', () => {
                 const mostrando = inputLoginSenha.type === 'text';
                 inputLoginSenha.type = mostrando ? 'password' : 'text';
                 btnOlhoLogin.title = mostrando ? 'Mostrar senha' : 'Ocultar senha';
-                iconeOlhoLogin.innerHTML = mostrando
-                    ? '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>'
-                    : '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>';
+                iconeOlhoLogin.innerHTML = mostrando ? SVG_OLHO_ABERTO : SVG_OLHO_FECHADO;
             });
         }
 
+        let enviandoLogin = false;
+
         document.getElementById('form-login').onsubmit = async function(e) {
             e.preventDefault();
+            if (enviandoLogin) return;
+
             const email = document.getElementById('login-email').value.trim().toLowerCase();
             const senha = inputLoginSenha.value;
             const erroEl = document.getElementById('msg-erro');
             const btnSubmit = document.getElementById('btn-submit');
 
             erroEl.style.display = 'none';
+
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !senha) {
+                erroEl.innerText = 'Informe um e-mail válido e a sua senha.';
+                erroEl.style.display = 'block';
+                return;
+            }
+
+            enviandoLogin = true;
+            esconderSenha();
             btnSubmit.disabled = true;
             btnSubmit.innerText = 'Autenticando...';
 
@@ -281,14 +304,19 @@
                     body: JSON.stringify({ acao: 'login', email, senha })
                 });
 
-                const dados = await resposta.json();
+                let dados = {};
+                try {
+                    dados = await resposta.json();
+                } catch (erroJson) {
+                    dados = { erro: 'Erro no servidor. Tente novamente em instantes.' };
+                }
 
-                if (resposta.ok && dados.sucesso) {
+                if (resposta.ok && dados.sucesso && dados.usuario) {
                     const usuario = dados.usuario;
                     const roleNormalizada = (usuario.role || '').toString().trim().toLowerCase();
                     const ehGestor = roleNormalizada === 'owner' || roleNormalizada === 'admin';
 
-                    ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados', 'vr_admin_logado', 'usuarioLogado'].forEach(chave => {
+                    ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados', 'vr_admin_logado', 'usuarioLogado', 'vr_modas_pedidos'].forEach(chave => {
                         sessionStorage.removeItem(chave);
                         localStorage.removeItem(chave);
                     });
@@ -320,7 +348,7 @@
                         localStorage.setItem('vr_admin_logado', 'true');
                     }
 
-                    window.location.href = 'home.html';
+                    window.location.replace('home.html');
                     return;
                 } else {
                     erroEl.innerText = dados.erro || 'E-mail ou senha incorretos!';
@@ -328,9 +356,10 @@
                 }
             } catch (erroRede) {
                 console.warn('Falha na requisição para a API:', erroRede);
-                erroEl.innerText = 'Erro ao conectar ao servidor. Tente novamente.';
+                erroEl.innerText = 'Erro ao conectar ao servidor. Verifique sua internet e tente novamente.';
                 erroEl.style.display = 'block';
             } finally {
+                enviandoLogin = false;
                 btnSubmit.disabled = false;
                 btnSubmit.innerText = 'Entrar';
             }

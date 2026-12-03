@@ -9,13 +9,61 @@
 
     <link rel="stylesheet" href="./css/global.css">
     <link rel="stylesheet" href="./css/produtos.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700;900&display=swap" rel="stylesheet">
+
+    <style>
+        /* Menu lateral no celular (mesmo comportamento da home) */
+        .overlay-menu-mobile {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.72);
+            z-index: 2000;
+            touch-action: none;
+        }
+
+        .overlay-menu-mobile.ativo {
+            display: block;
+        }
+
+        body.menu-aberto-trava {
+            overflow: hidden !important;
+        }
+
+        @media (max-width: 768px) {
+            #navbar {
+                position: fixed !important;
+                top: 0 !important;
+                left: -100% !important;
+                width: min(82vw, 310px) !important;
+                height: 100dvh !important;
+                background-color: #141414 !important;
+                z-index: 2500 !important;
+                overflow-y: auto !important;
+                -webkit-overflow-scrolling: touch !important;
+                overscroll-behavior: contain !important;
+                padding: 58px 18px 40px 18px !important;
+                transition: left 0.28s ease !important;
+                border-right: 1px solid #2b2b2b !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 6px !important;
+            }
+
+            #navbar.aberto {
+                left: 0 !important;
+                box-shadow: 10px 0 30px rgba(0, 0, 0, 0.9) !important;
+            }
+        }
+    </style>
 </head>
 
 <body>
 
     <header class="header">
-        <button id="btn-menu" class="btn-menu">☰</button>
+        <button id="btn-menu" class="btn-menu" aria-label="Abrir menu">☰</button>
         <div class="logo">
             <a href="home.html">
                 <span class="logo-vr">VR</span> <span class="logo-modas">MODAS</span>
@@ -23,12 +71,13 @@
         </div>
 
         <div class="caixa-busca">
-            <input type="text" id="input-busca" placeholder="Buscar vestidos, calças, camisas...">
-            <button id="btn-busca">🔍</button>
+            <input type="text" id="input-busca" placeholder="Buscar vestidos, calças, camisas..." maxlength="60"
+                enterkeyhint="search" aria-label="Buscar produtos">
+            <button id="btn-busca" aria-label="Buscar">🔍</button>
         </div>
 
         <nav id="navbar" class="navbar">
-            <button id="fechar-menu" class="btn-fechar-menu">&times;</button>
+            <button id="fechar-menu" class="btn-fechar-menu" aria-label="Fechar menu">&times;</button>
             <a href="home.html">Início</a>
             <a href="produtos.html">Catálogo</a>
             <a href="produtos.html?categoria=vestidos">Feminino</a>
@@ -42,9 +91,12 @@
                 ❤️ <span class="contador-favoritos"
                     style="position: absolute; top: -6px; right: -8px; background: var(--dourado); color: var(--preto); font-size: 11px; font-weight: 700; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">0</span>
             </button>
-            <button id="abrir-carrinho" class="icone-carrinho">🛒 <span class="contador-carrinho">0</span></button>
+            <button id="abrir-carrinho" class="icone-carrinho" title="Minha Sacola">🛒 <span class="contador-carrinho">0</span></button>
         </div>
     </header>
+
+    <!-- Fundo escuro do menu lateral -->
+    <div id="overlay-menu-mobile" class="overlay-menu-mobile" aria-hidden="true"></div>
 
     <main class="catalogo-container"
         style="display: flex; flex-direction: column; max-width: 1200px; margin: 0 auto; padding: 30px 15px; width: 100%;">
@@ -68,7 +120,7 @@
     <div id="favoritos-lateral" class="carrinho-lateral">
         <div class="carrinho-header">
             <h2>Meus Favoritos ❤️</h2>
-            <button id="fechar-favoritos" class="btn-fechar-carrinho">&times;</button>
+            <button id="fechar-favoritos" class="btn-fechar-carrinho" aria-label="Fechar favoritos">&times;</button>
         </div>
         <div id="lista-favoritos" class="itens-carrinho" style="padding: 15px;"></div>
     </div>
@@ -76,7 +128,7 @@
     <div id="carrinho-lateral" class="carrinho-lateral">
         <div class="carrinho-header">
             <h2>Sua Sacola</h2>
-            <button id="fechar-carrinho" class="btn-fechar-carrinho">&times;</button>
+            <button id="fechar-carrinho" class="btn-fechar-carrinho" aria-label="Fechar sacola">&times;</button>
         </div>
         <div id="lista-itens" class="itens-carrinho"></div>
         <div class="carrinho-footer">
@@ -98,6 +150,71 @@
     <script src="js/db.js"></script>
     <script src="js/favoritos.js"></script>
     <script src="js/sacola.js"></script>
+
+    <!-- Menu lateral + busca -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const btnMenu = document.getElementById('btn-menu');
+            const navbar = document.getElementById('navbar');
+            const btnFecharMenu = document.getElementById('fechar-menu');
+            const overlayMenu = document.getElementById('overlay-menu-mobile');
+
+            function abrirMenu(e) {
+                if (e) e.preventDefault();
+                if (!navbar) return;
+                navbar.classList.add('aberto');
+                if (overlayMenu) overlayMenu.classList.add('ativo');
+                document.body.classList.add('menu-aberto-trava');
+            }
+
+            function fecharMenu(e) {
+                if (e) e.preventDefault();
+                if (!navbar) return;
+                navbar.classList.remove('aberto');
+                if (overlayMenu) overlayMenu.classList.remove('ativo');
+                document.body.classList.remove('menu-aberto-trava');
+            }
+
+            if (btnMenu) btnMenu.addEventListener('click', abrirMenu);
+            if (btnFecharMenu) btnFecharMenu.addEventListener('click', fecharMenu);
+            if (overlayMenu) overlayMenu.addEventListener('click', fecharMenu);
+
+            if (navbar) {
+                navbar.querySelectorAll('a').forEach(link => {
+                    link.addEventListener('click', () => fecharMenu());
+                });
+            }
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && navbar && navbar.classList.contains('aberto')) fecharMenu();
+            });
+
+            window.addEventListener('pageshow', () => fecharMenu());
+
+            // Busca: leva para o catálogo com o termo digitado
+            const inputBusca = document.getElementById('input-busca');
+            const btnBusca = document.getElementById('btn-busca');
+
+            function buscarNoCatalogo() {
+                const termo = (inputBusca ? inputBusca.value : '').trim().slice(0, 60);
+                if (!termo) {
+                    if (inputBusca) inputBusca.focus();
+                    return;
+                }
+                window.location.href = `produtos.html?busca=${encodeURIComponent(termo)}`;
+            }
+
+            if (btnBusca) btnBusca.addEventListener('click', buscarNoCatalogo);
+            if (inputBusca) {
+                inputBusca.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        buscarNoCatalogo();
+                    }
+                });
+            }
+        });
+    </script>
 </body>
 
 </html>

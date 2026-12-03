@@ -7,6 +7,8 @@
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23111111'/><text x='50%' y='66%' font-family='Arial, sans-serif' font-weight='900' font-size='48' fill='%23d4af37' text-anchor='middle'>VR</text></svg>">
     <link rel="stylesheet" href="./css/global.css">
     <link rel="stylesheet" href="./css/produtos.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
     <style>
         body {
@@ -160,6 +162,28 @@
                 .replace(/'/g, '&#39;');
         }
 
+        // Só aceita imagens de origem segura (evita código malicioso no src)
+        function fotoSeguraPedido(src) {
+            const val = String(src || '').trim();
+            if (/^data:image\/(png|jpeg|webp);base64,/i.test(val)) return val;
+            if (/^(https:\/\/|\/|\.\/|img\/)/i.test(val)) return val;
+            return 'img/produto1.jpg';
+        }
+
+        function lerJsonSeguro(armazenamento, chave) {
+            try {
+                return JSON.parse(armazenamento.getItem(chave));
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function formatarDataPedido(valor) {
+            const d = new Date(valor);
+            if (isNaN(d.getTime())) return 'Data indisponível';
+            return d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        }
+
         function extrairTextoCor(corRaw) {
             if (!corRaw) return 'Padrão';
             if (typeof corRaw === 'string') {
@@ -229,22 +253,18 @@
         }
 
         function obterNumeroSuporteDinamico() {
-            try {
-                const configSalva = JSON.parse(localStorage.getItem('vr_modas_config') || '{}');
-                return configSalva.whatsapp ? configSalva.whatsapp.replace(/\D/g, '') : '';
-            } catch (e) {
-                return '';
-            }
+            const configSalva = lerJsonSeguro(localStorage, 'vr_modas_config') || {};
+            return configSalva.whatsapp ? String(configSalva.whatsapp).replace(/\D/g, '') : '';
         }
 
         async function carregarPedidosTela() {
             const container = document.getElementById('lista-pedidos-cliente');
             if (!container) return;
 
-            const clienteSessao = JSON.parse(sessionStorage.getItem('vr_usuario_ativo')) ||
-                                  JSON.parse(localStorage.getItem('vr_usuario_ativo')) ||
-                                  JSON.parse(sessionStorage.getItem('vr_cliente_dados')) ||
-                                  JSON.parse(localStorage.getItem('vr_cliente_dados')) || null;
+            const clienteSessao = lerJsonSeguro(sessionStorage, 'vr_usuario_ativo') ||
+                                  lerJsonSeguro(localStorage, 'vr_usuario_ativo') ||
+                                  lerJsonSeguro(sessionStorage, 'vr_cliente_dados') ||
+                                  lerJsonSeguro(localStorage, 'vr_cliente_dados') || null;
 
             // Trava de privacidade: exige login para consultar o histórico na nuvem
             if (!clienteSessao || !clienteSessao.email) {
@@ -263,7 +283,7 @@
             try {
                 const sql = (typeof window.getSql === 'function') ? await window.getSql() : window.sql;
                 if (sql) {
-                    const emailFiltro = clienteSessao.email.toLowerCase().trim();
+                    const emailFiltro = String(clienteSessao.email).toLowerCase().trim();
                     const dadosBanco = await sql`
                         SELECT * FROM pedidos 
                         WHERE LOWER(TRIM(cliente_email)) = ${emailFiltro}
@@ -288,7 +308,7 @@
                             return {
                                 id: p.id,
                                 codigo: `#VR-${p.id}`,
-                                data: new Date(p.criado_em).toLocaleDateString('pt-BR') + ' às ' + new Date(p.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+                                data: formatarDataPedido(p.criado_em),
                                 itens: itensParsed,
                                 formaPagamento: dadosExtra.forma_pagamento || p.forma_pagamento || 'PIX',
                                 status: p.status || 'Pendente',
@@ -304,17 +324,17 @@
             }
 
             if (pedidosExibir.length === 0) {
-                const pedidosLocais = JSON.parse(localStorage.getItem('vr_modas_pedidos')) || [];
-                if (pedidosLocais.length > 0) {
+                const pedidosLocais = lerJsonSeguro(localStorage, 'vr_modas_pedidos');
+                if (Array.isArray(pedidosLocais) && pedidosLocais.length > 0) {
                     pedidosExibir = pedidosLocais.map(p => ({
                         id: p.id || '1',
                         codigo: `#VR-${p.id || '1'}`,
                         data: p.data || 'Hoje',
-                        itens: p.itens || [],
+                        itens: Array.isArray(p.itens) ? p.itens : [],
                         formaPagamento: p.formaPagamento || 'PIX',
                         status: p.status || 'Pendente',
                         total: parseFloat(p.total || 0),
-                        endereco: formatarEnderecoCompleto(p.endereco || p.cliente?.endereco),
+                        endereco: formatarEnderecoCompleto(p.endereco || (p.cliente && p.cliente.endereco)),
                         tipoEnvio: p.tipoEnvio || 'entrega'
                     }));
                 }
@@ -336,26 +356,28 @@
             container.innerHTML = pedidosExibir.map(ped => {
                 const infoRastreio = calcularEtapaRastreio(ped.status);
                 const totalValor = Number(ped.total || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                const ehRetirada = ped.tipoEnvio === 'retirada' || ped.endereco.toLowerCase().includes('retirada');
-                const localBusca = ehRetirada ? 'VR Modas' : encodeURIComponent(ped.endereco);
+                const enderecoTexto = String(ped.endereco || '');
+                const ehRetirada = ped.tipoEnvio === 'retirada' || enderecoTexto.toLowerCase().includes('retirada');
+                const localBusca = ehRetirada ? 'VR Modas' : encodeURIComponent(enderecoTexto);
                 const urlMapsApp = `https://www.google.com/maps/search/?api=1&query=${localBusca}`;
 
                 const itensHTML = (ped.itens || []).map(it => {
                     const tam = escaparHtmlPedidos(extrairTextoTamanho(it.tamanho));
                     const cor = escaparHtmlPedidos(extrairTextoCor(it.cor));
                     const nomeSeguro = escaparHtmlPedidos(it.nome);
-                    const subtotal = (Number(it.preco || 0) * (it.quantidade || 1)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                    const foto = it.imagem || 'img/produto1.jpg';
+                    const qtd = parseInt(it.quantidade, 10) || 1;
+                    const subtotal = (Number(it.preco || 0) * qtd).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                    const foto = escaparHtmlPedidos(fotoSeguraPedido(it.imagem));
 
                     return `
                         <div style="display: flex; gap: 10px; align-items: center; background: #0c0c0c; border: 1px solid #1f1f1f; padding: 7px 10px; border-radius: 6px; margin-bottom: 6px;">
-                            <img src="${foto}" style="width: 38px; height: 44px; object-fit: cover; border-radius: 4px; border: 1px solid #2a2a2a;" onerror="this.src='img/produto1.jpg'">
+                            <img src="${foto}" alt="" loading="lazy" style="width: 38px; height: 44px; object-fit: cover; border-radius: 4px; border: 1px solid #2a2a2a;" onerror="this.onerror=null;this.src='img/produto1.jpg'">
                             <div style="flex: 1; min-width: 0;">
                                 <div style="font-weight: 700; color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${nomeSeguro}</div>
                                 <small style="color: #777; font-size: 10.5px;">Tam: <strong style="color: #bbb;">${tam}</strong> | Cor: <strong style="color: #bbb;">${cor}</strong></small>
                             </div>
                             <div style="text-align: right; flex-shrink: 0;">
-                                <span style="font-size: 10px; color: #666;">${it.quantidade}x</span>
+                                <span style="font-size: 10px; color: #666;">${qtd}x</span>
                                 <div style="color: var(--dourado, #d4af37); font-size: 12px; font-weight: 700;">${subtotal}</div>
                             </div>
                         </div>
@@ -402,9 +424,9 @@
                         <div style="background: #0d0d0d; border: 1px solid #1a1a1a; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
                             <div style="flex: 1; min-width: 0;">
                                 <small style="font-size: 9.5px; color: #666; text-transform: uppercase; font-weight: 700; display: block;">${ehRetirada ? 'Retirada no Balcão' : 'Entrega em'}</small>
-                                <span style="font-size: 11px; color: #ccc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;">${escaparHtmlPedidos(ped.endereco)}</span>
+                                <span style="font-size: 11px; color: #ccc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;">${escaparHtmlPedidos(enderecoTexto)}</span>
                             </div>
-                            <a href="${urlMapsApp}" target="_blank" style="background: #181818; border: 1px solid #2e2e2e; color: #4fc3f7; padding: 4px 8px; border-radius: 4px; font-size: 10.5px; font-weight: 700; text-decoration: none; flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px;">
+                            <a href="${urlMapsApp}" target="_blank" rel="noopener noreferrer" style="background: #181818; border: 1px solid #2e2e2e; color: #4fc3f7; padding: 4px 8px; border-radius: 4px; font-size: 10.5px; font-weight: 700; text-decoration: none; flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px;">
                                 📍 GPS
                             </a>
                         </div>
@@ -418,7 +440,7 @@
                                 <small style="font-size: 10px; color: #666; display: block;">${escaparHtmlPedidos(ped.formaPagamento)}</small>
                                 <strong style="color: var(--dourado, #d4af37); font-size: 15px;">${totalValor}</strong>
                             </div>
-                            <a href="${linkWhatsAppSuporte}" target="_blank" style="background: #162419; border: 1px solid #264b2c; color: #4cd137; padding: 6px 12px; border-radius: 5px; font-size: 11px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
+                            <a href="${linkWhatsAppSuporte}" target="_blank" rel="noopener noreferrer" style="background: #162419; border: 1px solid #264b2c; color: #4cd137; padding: 6px 12px; border-radius: 5px; font-size: 11px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
                                 💬 Ajuda
                             </a>
                         </div>

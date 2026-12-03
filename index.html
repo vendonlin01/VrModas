@@ -1,13 +1,20 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>VR Modas | Bem-vindo</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23111111'/><text x='50%' y='66%' font-family='Arial, sans-serif' font-weight='900' font-size='48' fill='%23d4af37' text-anchor='middle'>VR</text></svg>">
+    <link rel="icon" type="image/svg+xml"
+        href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23111111'/><text x='50%' y='66%' font-family='Arial, sans-serif' font-weight='900' font-size='48' fill='%23d4af37' text-anchor='middle'>VR</text></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;600;900&display=swap" rel="stylesheet">
     <style>
-        *, *::before, *::after {
+        *,
+        *::before,
+        *::after {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
@@ -36,8 +43,15 @@
         }
 
         @keyframes pulsarLuz {
-            from { transform: scale(0.9); opacity: 0.6; }
-            to { transform: scale(1.2); opacity: 1; }
+            from {
+                transform: scale(0.9);
+                opacity: 0.6;
+            }
+
+            to {
+                transform: scale(1.2);
+                opacity: 1;
+            }
         }
 
         .splash-card {
@@ -51,8 +65,15 @@
         }
 
         @keyframes surgirSuave {
-            from { opacity: 0; transform: translateY(20px) scale(0.96); }
-            to { opacity: 1; transform: translateY(0) scale(1); }
+            from {
+                opacity: 0;
+                transform: translateY(20px) scale(0.96);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
         }
 
         .splash-logo {
@@ -106,11 +127,28 @@
             animation: preencherBarra 3.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
         }
 
+        .carregador-barra.completar {
+            animation: none;
+            width: 100%;
+            transition: width 0.35s ease-out;
+        }
+
         @keyframes preencherBarra {
-            0% { width: 0%; }
-            40% { width: 45%; }
-            80% { width: 85%; }
-            100% { width: 100%; }
+            0% {
+                width: 0%;
+            }
+
+            40% {
+                width: 45%;
+            }
+
+            80% {
+                width: 85%;
+            }
+
+            100% {
+                width: 100%;
+            }
         }
 
         .texto-carregando {
@@ -129,6 +167,7 @@
         }
     </style>
 </head>
+
 <body>
 
     <div class="brilho-fundo"></div>
@@ -141,7 +180,7 @@
         <p class="splash-subtitulo">Exclusividade & Estilo</p>
 
         <div class="carregador-container">
-            <div class="carregador-barra"></div>
+            <div class="carregador-barra" id="carregador-barra"></div>
         </div>
         <span class="texto-carregando" id="status-texto">Carregando coleção...</span>
     </main>
@@ -175,6 +214,7 @@
 
         async function preaquecerDadosSeguros() {
             try {
+                if (typeof getSql !== 'function') return;
                 const sql = await getSql();
                 const [produtosBanco, bannersBanco] = await Promise.all([
                     sql`SELECT * FROM produtos ORDER BY id DESC;`,
@@ -206,6 +246,7 @@
                         };
                     });
                     localStorage.setItem('vr_modas_db', JSON.stringify(formatados));
+                    localStorage.setItem('vr_modas_db_sync', String(Date.now()));
                 }
 
                 if (Array.isArray(bannersBanco) && bannersBanco.length > 0) {
@@ -220,20 +261,46 @@
                     localStorage.setItem('vr_modas_banners', JSON.stringify(bannersFormatados));
                 }
             } catch (erro) {
-                console.warn('Pré-aquecimento concluído com cache local:', erro.message);
+                console.warn('Pré-aquecimento concluído com cache local:', erro && erro.message);
             }
         }
 
-        preaquecerDadosSeguros();
+        // Entra na loja assim que os dados chegarem (mín. 1,2 s / máx. 3,3 s)
+        const inicioSplash = Date.now();
+        const TEMPO_MINIMO = 1200;
+        const TEMPO_MAXIMO = 3300;
+        let saiuDaSplash = false;
 
-        setTimeout(() => {
-            const card = document.getElementById('splash-card');
-            if (card) card.classList.add('desaparecer');
-        }, 3300);
+        function sairDaSplash() {
+            if (saiuDaSplash) return;
+            saiuDaSplash = true;
 
-        setTimeout(() => {
-            window.location.href = "home.html";
-        }, 3800);
+            const barra = document.getElementById('carregador-barra');
+            const status = document.getElementById('status-texto');
+            if (barra) barra.classList.add('completar');
+            if (status) status.textContent = 'Pronto!';
+
+            setTimeout(() => {
+                const card = document.getElementById('splash-card');
+                if (card) card.classList.add('desaparecer');
+            }, 250);
+
+            setTimeout(() => {
+                window.location.replace('home.html');
+            }, 750);
+        }
+
+        Promise.race([
+            preaquecerDadosSeguros(),
+            new Promise(resolve => setTimeout(resolve, TEMPO_MAXIMO))
+        ]).then(() => {
+            const restante = Math.max(0, TEMPO_MINIMO - (Date.now() - inicioSplash));
+            setTimeout(sairDaSplash, restante);
+        });
+
+        // Garantia extra: nunca fica preso na abertura
+        setTimeout(sairDaSplash, TEMPO_MAXIMO + 500);
     </script>
 </body>
+
 </html>

@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="./css/global.css">
     <link rel="stylesheet" href="./css/produtos.css">
     <link rel="stylesheet" href="./css/gavetas.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;900&display=swap"
         rel="stylesheet">
 </head>
@@ -21,7 +23,7 @@
     <!-- CABEÇALHO ELEGANTE -->
     <header class="header-catalogo-fixo">
         <div class="linha-topo-nav">
-            <a href="home.html" class="btn-voltar-home" title="Voltar ao Início">
+            <a href="home.html" class="btn-voltar-home" title="Voltar ao Início" aria-label="Voltar ao início">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
                     stroke-linecap="round" stroke-linejoin="round">
                     <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -45,9 +47,10 @@
         <!-- BARRA DE PESQUISA EXPANSÍVEL -->
         <div class="barra-pesquisa-wrap">
             <div class="caixa-busca-animada" id="caixa-busca-container">
-                <span class="icone-lupa">🔍</span>
-                <input type="text" id="input-busca" placeholder="Buscar no catálogo..." autocomplete="off">
-                <button type="button" id="btn-limpar-busca" class="btn-limpar-busca"
+                <span class="icone-lupa" aria-hidden="true">🔍</span>
+                <input type="text" id="input-busca" placeholder="Buscar no catálogo..." autocomplete="off"
+                    maxlength="60" enterkeyhint="search" aria-label="Buscar no catálogo">
+                <button type="button" id="btn-limpar-busca" class="btn-limpar-busca" aria-label="Limpar busca"
                     style="display: none;">&times;</button>
             </div>
         </div>
@@ -69,7 +72,7 @@
 
     <!-- BARRA DE UTILITÁRIOS (FILTRAR & ORDENAR) -->
     <div class="barra-controle-catalogo">
-        <button type="button" id="btn-abrir-gaveta-filtros" class="btn-trigger-filtro">
+        <button type="button" id="btn-abrir-gaveta-filtros" class="btn-trigger-filtro" aria-controls="sidebar-filtros">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <line x1="4" y1="21" x2="4" y2="14"></line>
@@ -103,7 +106,7 @@
     <main class="catalogo-layout">
 
         <!-- GAVETA DE FILTROS AVANÇADOS -->
-        <aside class="sidebar-filtros" id="sidebar-filtros">
+        <aside class="sidebar-filtros" id="sidebar-filtros" aria-label="Filtros do catálogo">
             <div class="indicador-puxar-mobile"></div>
 
             <div class="header-gaveta-filtros">
@@ -157,7 +160,7 @@
         </aside>
 
         <!-- Overlay Escuro -->
-        <div id="overlay-filtros" class="overlay-filtros"></div>
+        <div id="overlay-filtros" class="overlay-filtros" aria-hidden="true"></div>
 
         <!-- Grade de Produtos -->
         <section class="conteudo-vitrine">
@@ -169,7 +172,7 @@
     <div id="favoritos-lateral" class="carrinho-lateral">
         <div class="carrinho-header">
             <h2>Favoritos ❤️</h2>
-            <button id="fechar-favoritos" class="btn-fechar-carrinho">&times;</button>
+            <button id="fechar-favoritos" class="btn-fechar-carrinho" aria-label="Fechar favoritos">&times;</button>
         </div>
         <div id="lista-favoritos" class="itens-carrinho"></div>
     </div>
@@ -178,7 +181,7 @@
     <div id="carrinho-lateral" class="carrinho-lateral">
         <div class="carrinho-header">
             <h2>Sua Sacola</h2>
-            <button id="fechar-carrinho" class="btn-fechar-carrinho">&times;</button>
+            <button id="fechar-carrinho" class="btn-fechar-carrinho" aria-label="Fechar sacola">&times;</button>
         </div>
         <div id="lista-itens" class="itens-carrinho"></div>
         <div class="carrinho-footer">
@@ -204,22 +207,42 @@
             const overlay = document.getElementById('overlay-filtros');
             const btnAplicar = document.getElementById('btn-aplicar-filtros');
 
+            function filtrosAbertos() {
+                return sidebar && sidebar.classList.contains('aberto');
+            }
+
             function abrirFiltros() {
                 if (sidebar) sidebar.classList.add('aberto');
                 if (overlay) overlay.classList.add('ativo');
+                if (btnAbrir) btnAbrir.setAttribute('aria-expanded', 'true');
                 document.body.style.overflow = 'hidden';
             }
 
             function fecharFiltros() {
                 if (sidebar) sidebar.classList.remove('aberto');
                 if (overlay) overlay.classList.remove('ativo');
+                if (btnAbrir) btnAbrir.setAttribute('aria-expanded', 'false');
                 document.body.style.overflow = '';
             }
 
             if (btnAbrir) btnAbrir.onclick = abrirFiltros;
             if (btnFechar) btnFechar.onclick = fecharFiltros;
             if (overlay) overlay.onclick = fecharFiltros;
-            if (btnAplicar) btnAplicar.onclick = fecharFiltros;
+            if (btnAplicar) {
+                btnAplicar.onclick = () => {
+                    fecharFiltros();
+                    const vitrine = document.querySelector('.conteudo-vitrine');
+                    if (vitrine) vitrine.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                };
+            }
+
+            // Fecha a gaveta com a tecla Esc
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && filtrosAbertos()) fecharFiltros();
+            });
+
+            // Nunca deixa a página travada ao sair ou voltar
+            window.addEventListener('pageshow', fecharFiltros);
 
             const inputBusca = document.getElementById('input-busca');
             const caixaBusca = document.getElementById('caixa-busca-container');
@@ -237,6 +260,13 @@
                 inputBusca.addEventListener('input', () => {
                     if (btnLimpar) {
                         btnLimpar.style.display = inputBusca.value.trim() !== '' ? 'block' : 'none';
+                    }
+                });
+                // Botão "Buscar" do teclado do celular fecha o teclado
+                inputBusca.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        inputBusca.blur();
                     }
                 });
             }

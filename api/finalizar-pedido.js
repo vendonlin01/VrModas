@@ -1,7 +1,37 @@
-// api/finalizar-pedido.js - Checkout Antifraude (Cálculo, Regras da Loja e Estoque 100% no Servidor)
+// api/finalizar-pedido.js - Checkout Antifraude (preço, cupom e estoque 100% no servidor)
 import { neon } from '@neondatabase/serverless';
+import { verificarTokenJwt, obterIp, emailValido, limparTexto } from './_seguranca.js';
+
+const MAX_LINHAS_SACOLA = 30;
+const MAX_QTD_POR_LINHA = 50;
+const MAX_PEDIDOS_PENDENTES_POR_IP = 8; // por hora
+
+let estruturaPronta = false;
+
+async function prepararEstrutura(sql) {
+    if (estruturaPronta) return;
+    await sql`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_email VARCHAR(150);`;
+    await sql`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_ip VARCHAR(64);`;
+    estruturaPronta = true;
+}
+
+// Devolve ao estoque o que já tinha sido reservado (quando algo falha no meio)
+async function devolverEstoque(sql, reservados) {
+    for (const r of reservados) {
+        try {
+            await sql`
+                UPDATE produtos SET estoque = COALESCE(estoque, 0) + ${r.quantidade}
+                WHERE id = ${r.idProduto};
+            `;
+        } catch (e) {
+            console.error(`Falha ao devolver estoque do produto #${r.idProduto}:`, e.message);
+        }
+    }
+}
 
 export default async function handler(req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+
     if (req.method !== 'POST') {
         return res.status(405).json({ erro: 'Método não permitido.' });
     }
@@ -11,6 +41,7 @@ export default async function handler(req, res) {
     }
 
     const sql = neon(process.env.DATABASE_URL);
+    const ip = obterIp(req);
 
     try {
         const {
@@ -27,8 +58,41 @@ export default async function handler(req, res) {
         if (!Array.isArray(itens) || itens.length === 0) {
             return res.status(400).json({ erro: 'A sacola está vazia.' });
         }
+        if (itens.length > MAX_LINHAS_SACOLA) {
+            return res.status(400).json({ erro: `A sacola pode ter no máximo ${MAX_LINHAS_SACOLA} itens.` });
+        }
 
-        // 0. Carrega regras da loja com fallback seguro caso a tabela configuracoes ainda não exista
+        await prepararEstrutura(sql);
+
+        // 0. Limite anti-robô: pedidos pendentes recentes da mesma conexão
+        const [contagem] = await sql`
+            SELECT COUNT(*)::int AS total FROM pedidos
+            WHERE cliente_ip = ${ip}
+              AND LOWER(COALESCE(status, '')) LIKE 'pendente%'
+              AND criado_em > NOW() - INTERVAL '1 hour';
+        `;
+        if ((contagem?.total || 0) >= MAX_PEDIDOS_PENDENTES_POR_IP) {
+            return res.status(429).json({
+                erro: 'Muitos pedidos pendentes a partir desta conexão. Finalize os pagamentos ou fale com a loja.'
+            });
+        }
+
+        // 1. Identidade: se estiver logado, o e-mail vem do token (não do navegador)
+        const { payload } = verificarTokenJwt(req.headers.authorization);
+        const emailToken = payload && payload.email ? String(payload.email).toLowerCase().trim() : '';
+        const emailInformado = String(clienteEmail || '').toLowerCase().trim();
+        const emailFinal = emailToken || emailInformado;
+
+        if (emailFinal && !emailValido(emailFinal)) {
+            return res.status(400).json({ erro: 'E-mail do cliente inválido.' });
+        }
+
+        const whatsDigitos = String(clienteWhats || '').replace(/\D/g, '');
+        const whatsFinal = (whatsDigitos.length >= 10 && whatsDigitos.length <= 13)
+            ? limparTexto(clienteWhats, 50)
+            : 'Não informado';
+
+        // 2. Regras da loja (com padrão seguro se a tabela não existir)
         const cfgMapa = {};
         try {
             const configsRows = await sql`SELECT chave, valor FROM configuracoes;`;
@@ -39,12 +103,13 @@ export default async function handler(req, res) {
             console.warn('Tabela configuracoes indisponível no checkout, aplicando padrão:', errCfg.message);
         }
 
-        const permitirEntrega = cfgMapa['permitir_entrega'] !== undefined ? cfgMapa['permitir_entrega'] === 'true' : true;
-        const permitirRetirada = cfgMapa['permitir_retirada'] !== undefined ? cfgMapa['permitir_retirada'] === 'true' : true;
-        const pagPix = cfgMapa['pag_pix'] !== undefined ? cfgMapa['pag_pix'] === 'true' : true;
-        const pagCredito = cfgMapa['pag_credito'] !== undefined ? cfgMapa['pag_credito'] === 'true' : true;
-        const pagDebito = cfgMapa['pag_debito'] !== undefined ? cfgMapa['pag_debito'] === 'true' : true;
-        const enderecoLoja = String(cfgMapa['endereco_loja'] || '').trim();
+        const lerBool = (chave) => cfgMapa[chave] !== undefined ? String(cfgMapa[chave]) === 'true' : true;
+        const permitirEntrega = lerBool('permitir_entrega');
+        const permitirRetirada = lerBool('permitir_retirada');
+        const pagPix = lerBool('pag_pix');
+        const pagCredito = lerBool('pag_credito');
+        const pagDebito = lerBool('pag_debito');
+        const enderecoLoja = limparTexto(cfgMapa['endereco_loja'], 200);
 
         const envioSolicitado = tipoEnvio === 'retirada' ? 'retirada' : 'entrega';
         if (envioSolicitado === 'entrega' && !permitirEntrega) {
@@ -68,61 +133,78 @@ export default async function handler(req, res) {
             return res.status(400).json({ erro: 'O pagamento via Cartão de Débito está desativado no momento.' });
         }
 
-        let subtotalReal = 0;
-        const itensValidados = [];
+        // 3. Valida os itens e SOMA a quantidade de cada produto
+        const linhas = [];
+        const qtdPorProduto = new Map();
 
-        // 1. Consulta cada produto no Neon para obter o preço e estoque reais
         for (const item of itens) {
-            const idProd = parseInt(item.idProduto, 10);
-            const qtd = parseInt(item.quantidade, 10);
+            const idProd = parseInt(item && item.idProduto, 10);
+            const qtd = parseInt(item && item.quantidade, 10);
 
-            if (isNaN(idProd) || isNaN(qtd) || qtd <= 0 || qtd > 50) {
+            if (isNaN(idProd) || idProd <= 0 || isNaN(qtd) || qtd <= 0 || qtd > MAX_QTD_POR_LINHA) {
                 return res.status(400).json({ erro: 'Item ou quantidade inválida na sacola.' });
             }
 
-            const [prodDb] = await sql`
-                SELECT id, nome, preco, preco_promocional, estoque, imagem
-                FROM produtos
-                WHERE id = ${idProd}
-                LIMIT 1;
-            `;
+            linhas.push({
+                idProd,
+                qtd,
+                tamanho: limparTexto(item.tamanho || 'Padrão', 30) || 'Padrão',
+                cor: limparTexto(typeof item.cor === 'object' ? (item.cor?.nome || 'Padrão') : (item.cor || 'Padrão'), 40) || 'Padrão'
+            });
+            qtdPorProduto.set(idProd, (qtdPorProduto.get(idProd) || 0) + qtd);
+        }
 
-            if (!prodDb) {
+        // 4. Busca todos os produtos numa consulta só
+        const ids = [...qtdPorProduto.keys()];
+        const produtosDb = await sql`
+            SELECT id, nome, preco, preco_promocional, estoque, imagem
+            FROM produtos
+            WHERE id = ANY(${ids}::int[]);
+        `;
+        const mapaProdutos = new Map(produtosDb.map(p => [Number(p.id), p]));
+
+        for (const [idProd, qtdTotal] of qtdPorProduto) {
+            const prod = mapaProdutos.get(idProd);
+            if (!prod) {
                 return res.status(404).json({ erro: `Produto #${idProd} não encontrado no catálogo.` });
             }
-
-            const estoqueAtual = parseInt(prodDb.estoque || 0, 10);
-            if (estoqueAtual < qtd) {
+            const estoqueAtual = parseInt(prod.estoque || 0, 10);
+            if (estoqueAtual < qtdTotal) {
                 return res.status(400).json({
-                    erro: `Estoque insuficiente para "${prodDb.nome}". Disponível: ${estoqueAtual} un.`
+                    erro: `Estoque insuficiente para "${prod.nome}". Disponível: ${estoqueAtual} un.`
                 });
             }
+        }
 
-            const precoNormal = parseFloat(prodDb.preco);
-            const precoPromo = prodDb.preco_promocional ? parseFloat(prodDb.preco_promocional) : null;
+        // 5. Calcula preços reais
+        let subtotalReal = 0;
+        const itensValidados = linhas.map(l => {
+            const prod = mapaProdutos.get(l.idProd);
+            const precoNormal = parseFloat(prod.preco);
+            const precoPromo = prod.preco_promocional ? parseFloat(prod.preco_promocional) : null;
             const precoUnitarioReal = (precoPromo !== null && precoPromo > 0 && precoPromo < precoNormal)
                 ? precoPromo
                 : precoNormal;
 
-            subtotalReal += precoUnitarioReal * qtd;
+            subtotalReal += precoUnitarioReal * l.qtd;
 
-            itensValidados.push({
-                idProduto: prodDb.id,
-                nome: prodDb.nome,
+            return {
+                idProduto: prod.id,
+                nome: prod.nome,
                 preco: precoUnitarioReal,
-                quantidade: qtd,
-                tamanho: String(item.tamanho || 'Padrão').slice(0, 30),
-                cor: String(item.cor || 'Padrão').slice(0, 40),
-                imagem: prodDb.imagem || 'img/produto1.jpg'
-            });
-        }
+                quantidade: l.qtd,
+                tamanho: l.tamanho,
+                cor: l.cor,
+                imagem: prod.imagem || 'img/produto1.jpg'
+            };
+        });
 
-        // 2. Valida o cupom de desconto diretamente no banco (se informado)
+        // 6. Cupom validado no banco
         let descontoReal = 0;
         let cupomConfirmado = null;
 
         if (cupomCodigo && typeof cupomCodigo === 'string') {
-            const codNorm = cupomCodigo.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+            const codNorm = cupomCodigo.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
             if (codNorm) {
                 try {
                     const [cupomDb] = await sql`
@@ -133,10 +215,11 @@ export default async function handler(req, res) {
                     `;
 
                     if (cupomDb) {
-                        const valCupom = parseFloat(cupomDb.valor);
+                        const valCupom = Math.max(0, parseFloat(cupomDb.valor) || 0);
                         descontoReal = cupomDb.tipo === 'porcentagem'
-                            ? (subtotalReal * valCupom) / 100
+                            ? (subtotalReal * Math.min(100, valCupom)) / 100
                             : valCupom;
+                        descontoReal = Math.min(descontoReal, subtotalReal);
                         cupomConfirmado = cupomDb.codigo;
                     }
                 } catch (errCupom) {
@@ -148,53 +231,63 @@ export default async function handler(req, res) {
         const totalFinalReal = Math.max(0, Number((subtotalReal - descontoReal).toFixed(2)));
         const enderecoFinal = envioSolicitado === 'retirada'
             ? (enderecoLoja ? `Retirada na Loja: ${enderecoLoja}` : 'Retirada na Loja Física')
-            : String(clienteEndereco || 'A combinar na entrega').slice(0, 300);
-
-        const emailLimpo = String(clienteEmail || '').slice(0, 150);
+            : (limparTexto(clienteEndereco, 300) || 'A combinar na entrega');
 
         const dadosItensCompletos = {
             itens: itensValidados,
-            cliente_email: emailLimpo,
-            endereco_entrega: enderecoFinal.slice(0, 300),
+            cliente_email: emailFinal,
+            endereco_entrega: enderecoFinal,
             forma_pagamento: metodoSolicitado,
             tipo_envio: envioSolicitado,
             cupom: cupomConfirmado,
             desconto_aplicado: Number(descontoReal.toFixed(2))
         };
 
-        // 3. Garante que a coluna cliente_email exista na tabela pedidos antes de inserir
-        await sql`
-            ALTER TABLE pedidos
-            ADD COLUMN IF NOT EXISTS cliente_email VARCHAR(150);
-        `;
-
-        // 4. Registra o pedido no Neon com os valores blindados
-        const [pedidoCriado] = await sql`
-            INSERT INTO pedidos (
-                cliente_nome,
-                cliente_email,
-                cliente_telefone,
-                total,
-                itens,
-                status
-            ) VALUES (
-                ${String(clienteNome || 'Cliente Visitante').slice(0, 150)},
-                ${emailLimpo},
-                ${String(clienteWhats || 'Não informado').slice(0, 50)},
-                ${totalFinalReal},
-                ${JSON.stringify(dadosItensCompletos)}::jsonb,
-                'Pendente'
-            )
-            RETURNING id;
-        `;
-
-        // 5. Abate o estoque real de forma segura
-        for (const item of itensValidados) {
-            await sql`
+        // 7. Reserva o estoque de forma ATÔMICA (só baixa se ainda houver quantidade)
+        const reservados = [];
+        for (const [idProd, qtdTotal] of qtdPorProduto) {
+            const atualizado = await sql`
                 UPDATE produtos
-                SET estoque = GREATEST(0, COALESCE(estoque, 0) - ${item.quantidade})
-                WHERE id = ${item.idProduto};
+                SET estoque = COALESCE(estoque, 0) - ${qtdTotal}
+                WHERE id = ${idProd} AND COALESCE(estoque, 0) >= ${qtdTotal}
+                RETURNING id;
             `;
+            if (!atualizado.length) {
+                await devolverEstoque(sql, reservados);
+                const nome = mapaProdutos.get(idProd)?.nome || `#${idProd}`;
+                return res.status(409).json({
+                    erro: `A peça "${nome}" acabou de esgotar. Atualize a sacola e tente novamente.`
+                });
+            }
+            reservados.push({ idProduto: idProd, quantidade: qtdTotal });
+        }
+
+        // 8. Registra o pedido (se falhar, devolve o estoque)
+        let pedidoCriado;
+        try {
+            [pedidoCriado] = await sql`
+                INSERT INTO pedidos (
+                    cliente_nome,
+                    cliente_email,
+                    cliente_telefone,
+                    cliente_ip,
+                    total,
+                    itens,
+                    status
+                ) VALUES (
+                    ${limparTexto(clienteNome, 150) || 'Cliente Visitante'},
+                    ${emailFinal},
+                    ${whatsFinal},
+                    ${ip},
+                    ${totalFinalReal},
+                    ${JSON.stringify(dadosItensCompletos)}::jsonb,
+                    'Pendente'
+                )
+                RETURNING id;
+            `;
+        } catch (erroInsert) {
+            await devolverEstoque(sql, reservados);
+            throw erroInsert;
         }
 
         return res.status(201).json({
@@ -206,9 +299,6 @@ export default async function handler(req, res) {
         });
     } catch (erro) {
         console.error('Erro no checkout antifraude:', erro);
-        return res.status(500).json({
-            erro: 'Erro interno ao processar o pedido.',
-            detalhe: erro.message || String(erro)
-        });
+        return res.status(500).json({ erro: 'Erro interno ao processar o pedido. Tente novamente.' });
     }
 }

@@ -8,15 +8,30 @@ let instanciaGraficoCategorias = null;
 let periodoDashboardAtivo = 'todos';
 let cachePedidosDashboard = [];
 let cacheProdutosDashboard = [];
+let dashboardCarregando = false;
+
+const NOMES_CATEGORIAS_DASH = {
+    vestidos: 'Vestidos',
+    conjuntos: 'Conjuntos',
+    calcas: 'Calças & Saias',
+    camisas: 'Camisas',
+    bermudas: 'Bermudas & Calças',
+    bolsas: 'Bolsas',
+    cintos: 'Cintos',
+    joias: 'Joias',
+    acessorios: 'Acessórios',
+    geral: 'Geral'
+};
+
+const CORES_GRAFICO_CATEGORIAS = ['#d4af37', '#4a90e2', '#50e3c2', '#e67e22', '#9b59b6', '#e74c3c', '#7f8c8d', '#2ecc71', '#f1c40f', '#1abc9c'];
+
+function formatarMoedaDash(valor) {
+    return Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
 
 function ehStatusConcluidoOuPago(statusRaw) {
     if (!statusRaw) return false;
-    const s = String(statusRaw)
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .trim();
-
+    const s = String(statusRaw).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
     return s.includes('concluid') || s.includes('pago') || s.includes('finaliz');
 }
 
@@ -27,20 +42,21 @@ function extrairDataPedido(p) {
     return Number.isNaN(d.getTime()) ? null : d;
 }
 
+function chaveDiaLocal(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function obterIntervaloPeriodo(periodo) {
     const agora = new Date();
-    const fimHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), 23, 59, 59, 999);
     const inicioHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), 0, 0, 0, 0);
+    const fimHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), 23, 59, 59, 999);
 
-    if (periodo === 'hoje') {
-        return { inicio: inicioHoje, fim: fimHoje, label: 'Hoje' };
-    }
+    if (periodo === 'hoje') return { inicio: inicioHoje, fim: fimHoje, label: 'Hoje' };
+
     if (periodo === 'ontem') {
-        const inicioOntem = new Date(inicioHoje);
-        inicioOntem.setDate(inicioOntem.getDate() - 1);
-        const fimOntem = new Date(fimHoje);
-        fimOntem.setDate(fimOntem.getDate() - 1);
-        return { inicio: inicioOntem, fim: fimOntem, label: 'Ontem' };
+        const inicio = new Date(inicioHoje); inicio.setDate(inicio.getDate() - 1);
+        const fim = new Date(fimHoje); fim.setDate(fim.getDate() - 1);
+        return { inicio, fim, label: 'Ontem' };
     }
 
     const mapaDias = { '5d': 5, '7d': 7, '15d': 15, '30d': 30 };
@@ -71,16 +87,8 @@ function garantirBarraFiltrosDashboard() {
     const barra = document.createElement('div');
     barra.id = 'barra-filtros-dashboard';
     barra.style.cssText = `
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        background: #141414;
-        border: 1px solid #282828;
-        border-radius: 10px;
-        padding: 12px 14px;
-        margin-bottom: 18px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+        background: #141414; border: 1px solid #282828; border-radius: 10px; padding: 12px 14px; margin-bottom: 18px;
     `;
 
     barra.innerHTML = `
@@ -90,17 +98,7 @@ function garantirBarraFiltrosDashboard() {
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 6px;">
             ${opcoes.map(op => `
-                <button type="button" class="btn-filtro-dash" data-periodo="${op.id}" style="
-                    padding: 6px 11px;
-                    border-radius: 6px;
-                    border: 1px solid ${op.id === periodoDashboardAtivo ? 'var(--dourado, #d4af37)' : '#333'};
-                    background: ${op.id === periodoDashboardAtivo ? 'var(--dourado, #d4af37)' : '#1c1c1c'};
-                    color: ${op.id === periodoDashboardAtivo ? '#000' : '#ddd'};
-                    font-size: 11.5px;
-                    font-weight: 700;
-                    cursor: pointer;
-                    transition: all 0.15s ease;
-                ">${op.texto}</button>
+                <button type="button" class="btn-filtro-dash" data-periodo="${op.id}" style="padding: 6px 11px; border-radius: 6px; border: 1px solid #333; background: #1c1c1c; color: #ddd; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: all 0.15s ease;">${op.texto}</button>
             `).join('')}
         </div>
     `;
@@ -111,7 +109,7 @@ function garantirBarraFiltrosDashboard() {
         btn.addEventListener('click', () => {
             periodoDashboardAtivo = btn.getAttribute('data-periodo') || 'todos';
             atualizarVisualBotoesPeriodo();
-            aplicarFiltroDashboard();
+            aplicarFiltroDashboard(); // usa os dados já carregados (sem nova busca)
         });
     });
 }
@@ -119,87 +117,77 @@ function garantirBarraFiltrosDashboard() {
 function atualizarVisualBotoesPeriodo() {
     const barra = document.getElementById('barra-filtros-dashboard');
     if (!barra) return;
-    const { label } = obterIntervaloPeriodo(periodoDashboardAtivo);
+
     const labelEl = document.getElementById('label-periodo-dashboard');
-    if (labelEl) labelEl.innerText = label;
+    if (labelEl) labelEl.innerText = obterIntervaloPeriodo(periodoDashboardAtivo).label;
 
     barra.querySelectorAll('.btn-filtro-dash').forEach(btn => {
         const ativo = btn.getAttribute('data-periodo') === periodoDashboardAtivo;
         btn.style.borderColor = ativo ? 'var(--dourado, #d4af37)' : '#333';
         btn.style.background = ativo ? 'var(--dourado, #d4af37)' : '#1c1c1c';
         btn.style.color = ativo ? '#000' : '#ddd';
+        btn.setAttribute('aria-pressed', ativo ? 'true' : 'false');
     });
 }
 
 function filtrarPedidosPorPeriodo(pedidos, periodo) {
     const { inicio, fim } = obterIntervaloPeriodo(periodo);
     if (!inicio || !fim) return pedidos;
-
     return pedidos.filter(p => {
         const d = extrairDataPedido(p);
-        if (!d) return false;
-        return d >= inicio && d <= fim;
+        return d && d >= inicio && d <= fim;
     });
 }
 
 function aplicarFiltroDashboard() {
-    const elFaturamento = document.getElementById('dash-faturamento');
-    const elPedidos = document.getElementById('dash-total-pedidos');
-    const elEstoqueBaixo = document.getElementById('dash-estoque-baixo');
-    const elTotalProdutos = document.getElementById('dash-total-produtos');
-
     const pedidosFiltrados = filtrarPedidosPorPeriodo(cachePedidosDashboard, periodoDashboardAtivo);
 
     let faturamentoConcluido = 0;
     let qtdPedidosConcluidos = 0;
-
     pedidosFiltrados.forEach(p => {
-        const valor = Number(p.total || p.valor_total || 0);
         if (ehStatusConcluidoOuPago(p.status)) {
-            faturamentoConcluido += valor;
+            faturamentoConcluido += Number(p.total || 0);
             qtdPedidosConcluidos++;
         }
     });
 
     let estoqueBaixo = 0;
-    const totalProdutos = cacheProdutosDashboard.length;
     const contagemCategorias = {};
-
     cacheProdutosDashboard.forEach(p => {
-        const qtdEstoque = parseInt(p.estoque || 0, 10);
-        if (qtdEstoque < 5) estoqueBaixo++;
-
-        const cat = (p.categoria || 'Geral').toLowerCase();
+        if ((parseInt(p.estoque, 10) || 0) < 5) estoqueBaixo++;
+        const cat = String(p.categoria || 'geral').toLowerCase();
         contagemCategorias[cat] = (contagemCategorias[cat] || 0) + 1;
     });
 
-    if (elFaturamento) {
-        elFaturamento.innerText = faturamentoConcluido.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    }
-    if (elPedidos) {
-        elPedidos.innerText = qtdPedidosConcluidos;
-    }
-    if (elEstoqueBaixo) {
-        elEstoqueBaixo.innerText = estoqueBaixo;
-    }
-    if (elTotalProdutos) {
-        elTotalProdutos.innerText = totalProdutos;
-    }
+    const definirTexto = (id, valor) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = valor;
+    };
+    definirTexto('dash-faturamento', formatarMoedaDash(faturamentoConcluido));
+    definirTexto('dash-total-pedidos', qtdPedidosConcluidos);
+    definirTexto('dash-estoque-baixo', estoqueBaixo);
+    definirTexto('dash-total-produtos', cacheProdutosDashboard.length);
 
     renderizarGraficoVendas(pedidosFiltrados, periodoDashboardAtivo);
     renderizarGraficoCategorias(contagemCategorias);
 }
 
 async function atualizarDashboard() {
+    if (typeof adminTemPermissao === 'function' && !adminTemPermissao('dashboard')) return;
+    if (dashboardCarregando) return;
+
     garantirBarraFiltrosDashboard();
     atualizarVisualBotoesPeriodo();
+    dashboardCarregando = true;
 
     try {
-        const sql = (typeof getSql === 'function') ? await getSql() : window.sql;
-        if (!sql) throw new Error("Conexão SQL não inicializada");
+        const sql = await getSql();
 
-        const pedidos = await sql`SELECT * FROM pedidos;`;
-        const produtos = await sql`SELECT * FROM produtos;`;
+        // Busca SÓ os campos usados (sem fotos e sem itens) e em paralelo
+        const [pedidos, produtos] = await Promise.all([
+            sql`SELECT id, total, status, criado_em FROM pedidos;`,
+            sql`SELECT id, estoque, categoria FROM produtos;`
+        ]);
 
         cachePedidosDashboard = Array.isArray(pedidos) ? pedidos : [];
         cacheProdutosDashboard = Array.isArray(produtos) ? produtos : [];
@@ -207,80 +195,70 @@ async function atualizarDashboard() {
         aplicarFiltroDashboard();
     } catch (erro) {
         console.error('Erro ao atualizar métricas do Dashboard:', erro);
+    } finally {
+        dashboardCarregando = false;
     }
 }
 window.atualizarDashboard = atualizarDashboard;
+
+function montarDadosGraficoVendas(pedidos, periodo) {
+    const rotulos = [];
+    let valores = [];
+    const hoje = new Date();
+    const pagos = pedidos.filter(p => ehStatusConcluidoOuPago(p.status));
+
+    if (periodo === 'hoje' || periodo === 'ontem') {
+        rotulos.push('00h-04h', '04h-08h', '08h-12h', '12h-16h', '16h-20h', '20h-24h');
+        valores = [0, 0, 0, 0, 0, 0];
+        pagos.forEach(p => {
+            const d = extrairDataPedido(p);
+            if (!d) return;
+            valores[Math.min(5, Math.floor(d.getHours() / 4))] += Number(p.total || 0);
+        });
+    } else if (['5d', '7d', '15d', '30d'].includes(periodo)) {
+        const dias = parseInt(periodo, 10);
+        const mapaDias = {};
+        for (let i = dias - 1; i >= 0; i--) {
+            const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - i);
+            rotulos.push(`${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`);
+            mapaDias[chaveDiaLocal(d)] = 0;
+        }
+        pagos.forEach(p => {
+            const d = extrairDataPedido(p);
+            if (!d) return;
+            const chave = chaveDiaLocal(d);
+            if (mapaDias[chave] !== undefined) mapaDias[chave] += Number(p.total || 0);
+        });
+        valores = Object.values(mapaDias);
+    } else {
+        const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+        valores = [0, 0, 0, 0, 0, 0];
+        for (let i = 5; i >= 0; i--) {
+            rotulos.push(meses[new Date(hoje.getFullYear(), hoje.getMonth() - i, 1).getMonth()]);
+        }
+        pagos.forEach(p => {
+            const data = extrairDataPedido(p);
+            if (!data) return; // sem data: não entra no gráfico
+            const diffMeses = (hoje.getFullYear() - data.getFullYear()) * 12 + (hoje.getMonth() - data.getMonth());
+            if (diffMeses >= 0 && diffMeses < 6) valores[5 - diffMeses] += Number(p.total || 0);
+        });
+    }
+
+    return { rotulos, valores };
+}
 
 function renderizarGraficoVendas(pedidos, periodo = 'todos') {
     const canvas = document.getElementById('graficoVendas');
     if (!canvas || typeof Chart === 'undefined') return;
 
-    const rotulos = [];
-    const valores = [];
-    const hoje = new Date();
+    const { rotulos, valores } = montarDadosGraficoVendas(pedidos, periodo);
 
-    if (periodo === 'hoje' || periodo === 'ontem') {
-        const base = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-        if (periodo === 'ontem') base.setDate(base.getDate() - 1);
-
-        const blocos = ['00h-04h', '04h-08h', '08h-12h', '12h-16h', '16h-20h', '20h-24h'];
-        rotulos.push(...blocos);
-        valores.push(0, 0, 0, 0, 0, 0);
-
-        pedidos.forEach(p => {
-            if (!ehStatusConcluidoOuPago(p.status)) return;
-            const d = extrairDataPedido(p);
-            if (!d) return;
-            const idx = Math.min(5, Math.floor(d.getHours() / 4));
-            valores[idx] += Number(p.total || p.valor_total || 0);
-        });
-    } else if (['5d', '7d', '15d', '30d'].includes(periodo)) {
-        const dias = parseInt(periodo.replace('d', ''), 10);
-        const mapaDias = {};
-
-        for (let i = dias - 1; i >= 0; i--) {
-            const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - i);
-            const chave = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            const labelDia = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-            rotulos.push(labelDia);
-            mapaDias[chave] = 0;
-        }
-
-        pedidos.forEach(p => {
-            if (!ehStatusConcluidoOuPago(p.status)) return;
-            const d = extrairDataPedido(p);
-            if (!d) return;
-            const chave = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            if (mapaDias[chave] !== undefined) {
-                mapaDias[chave] += Number(p.total || p.valor_total || 0);
-            }
-        });
-
-        valores.push(...Object.values(mapaDias));
-    } else {
-        const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-        const totaisPorMes = [0, 0, 0, 0, 0, 0];
-
-        for (let i = 5; i >= 0; i--) {
-            const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
-            rotulos.push(meses[d.getMonth()]);
-        }
-
-        pedidos.forEach(p => {
-            if (!ehStatusConcluidoOuPago(p.status)) return;
-            const data = extrairDataPedido(p) || new Date();
-            const diffMeses = (hoje.getFullYear() - data.getFullYear()) * 12 + (hoje.getMonth() - data.getMonth());
-            if (diffMeses >= 0 && diffMeses < 6) {
-                const indice = 5 - diffMeses;
-                totaisPorMes[indice] += Number(p.total || p.valor_total || 0);
-            }
-        });
-
-        valores.push(...totaisPorMes);
-    }
-
+    // Atualiza o gráfico existente em vez de recriar
     if (instanciaGraficoVendas) {
-        instanciaGraficoVendas.destroy();
+        instanciaGraficoVendas.data.labels = rotulos;
+        instanciaGraficoVendas.data.datasets[0].data = valores;
+        instanciaGraficoVendas.update();
+        return;
     }
 
     instanciaGraficoVendas = new Chart(canvas, {
@@ -288,7 +266,7 @@ function renderizarGraficoVendas(pedidos, periodo = 'todos') {
         data: {
             labels: rotulos,
             datasets: [{
-                label: 'Faturamento Pago (R$)',
+                label: 'Faturamento Pago',
                 data: valores,
                 borderColor: '#d4af37',
                 backgroundColor: 'rgba(212, 175, 55, 0.15)',
@@ -303,7 +281,8 @@ function renderizarGraficoVendas(pedidos, periodo = 'todos') {
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
-                legend: { display: false }
+                legend: { display: false },
+                tooltip: { callbacks: { label: ctx => formatarMoedaDash(ctx.parsed.y) } }
             },
             scales: {
                 x: {
@@ -311,11 +290,9 @@ function renderizarGraficoVendas(pedidos, periodo = 'todos') {
                     ticks: { color: '#888', maxRotation: 45 }
                 },
                 y: {
+                    beginAtZero: true,
                     grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                    ticks: {
-                        color: '#888',
-                        callback: val => 'R$ ' + val
-                    }
+                    ticks: { color: '#888', callback: val => formatarMoedaDash(val) }
                 }
             }
         }
@@ -326,28 +303,26 @@ function renderizarGraficoCategorias(contagemCategorias) {
     const canvas = document.getElementById('graficoCategorias');
     if (!canvas || typeof Chart === 'undefined') return;
 
-    const labels = Object.keys(contagemCategorias).map(c => c.toUpperCase());
-    const data = Object.values(contagemCategorias);
+    const chaves = Object.keys(contagemCategorias);
+    const labels = chaves.length ? chaves.map(c => NOMES_CATEGORIAS_DASH[c] || c.toUpperCase()) : ['Sem produtos'];
+    const dados = chaves.length ? Object.values(contagemCategorias) : [1];
+    const cores = labels.map((_, i) => CORES_GRAFICO_CATEGORIAS[i % CORES_GRAFICO_CATEGORIAS.length]);
 
     if (instanciaGraficoCategorias) {
-        instanciaGraficoCategorias.destroy();
+        instanciaGraficoCategorias.data.labels = labels;
+        instanciaGraficoCategorias.data.datasets[0].data = dados;
+        instanciaGraficoCategorias.data.datasets[0].backgroundColor = cores;
+        instanciaGraficoCategorias.update();
+        return;
     }
 
     instanciaGraficoCategorias = new Chart(canvas, {
         type: 'doughnut',
         data: {
-            labels: labels.length ? labels : ['Sem produtos'],
+            labels,
             datasets: [{
-                data: data.length ? data : [1],
-                backgroundColor: [
-                    '#d4af37',
-                    '#4a90e2',
-                    '#50e3c2',
-                    '#e67e22',
-                    '#9b59b6',
-                    '#e74c3c',
-                    '#7f8c8d'
-                ],
+                data: dados,
+                backgroundColor: cores,
                 borderWidth: 1,
                 borderColor: '#141414'
             }]
@@ -365,6 +340,4 @@ function renderizarGraficoCategorias(contagemCategorias) {
     });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    atualizarDashboard();
-});
+// O Dashboard é carregado pelo core.js quando a aba é aberta

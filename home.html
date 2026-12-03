@@ -11,6 +11,8 @@
     <link rel="stylesheet" href="./css/global.css?v=4">
     <link rel="stylesheet" href="./css/produtos.css?v=4">
     <link rel="stylesheet" href="./css/home.css?v=4">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
 
     <style>
@@ -384,7 +386,7 @@
 
     <!-- Cabeçalho com Barra de Pesquisa -->
     <header class="header">
-        <button id="btn-menu" class="btn-menu">☰</button>
+        <button id="btn-menu" class="btn-menu" aria-label="Abrir menu">☰</button>
 
         <div class="logo">
             <a href="home.html">
@@ -394,7 +396,7 @@
 
         <div class="caixa-busca">
             <input type="text" id="input-busca" placeholder="Buscar vestidos, calças, camisas...">
-            <button id="btn-busca">🔍</button>
+            <button id="btn-busca" aria-label="Buscar">🔍</button>
         </div>
 
         <div class="acoes-header">
@@ -403,7 +405,7 @@
                     stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path
-                        d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
+                        d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.830l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
                     </path>
                 </svg>
             </a>
@@ -437,7 +439,7 @@
 
     <!-- Menu Lateral (Fora do Header para ficar sempre nítido acima do Overlay) -->
     <nav id="navbar" class="navbar">
-        <button id="fechar-menu" class="btn-fechar-menu">&times;</button>
+        <button id="fechar-menu" class="btn-fechar-menu" aria-label="Fechar menu">&times;</button>
         <a href="home.html" class="nav-item" style="color: var(--dourado);">Início</a>
         <a href="produtos.html" class="nav-item">Catálogo</a>
 
@@ -510,7 +512,7 @@
     <div id="favoritos-lateral" class="carrinho-lateral">
         <div class="carrinho-header">
             <h2>Meus Favoritos ❤️</h2>
-            <button id="fechar-favoritos" class="btn-fechar-carrinho">&times;</button>
+            <button id="fechar-favoritos" class="btn-fechar-carrinho" aria-label="Fechar favoritos">&times;</button>
         </div>
         <div id="lista-favoritos" class="itens-carrinho" style="padding: 15px;"></div>
     </div>
@@ -519,7 +521,7 @@
     <div id="carrinho-lateral" class="carrinho-lateral">
         <div class="carrinho-header">
             <h2>Sua Sacola</h2>
-            <button id="fechar-carrinho" class="btn-fechar-carrinho">&times;</button>
+            <button id="fechar-carrinho" class="btn-fechar-carrinho" aria-label="Fechar sacola">&times;</button>
         </div>
         <div id="lista-itens" class="itens-carrinho"></div>
         <div class="carrinho-footer">
@@ -557,6 +559,14 @@
 
     <!-- Script de Gestão do Menu Lateral, Perfil e Sincronização Segura -->
     <script>
+        function lerJsonSeguroHome(armazenamento, chave) {
+            try {
+                return JSON.parse(armazenamento.getItem(chave));
+            } catch (e) {
+                return null;
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', async () => {
             const btnMenu = document.getElementById('btn-menu');
             const navbar = document.getElementById('navbar');
@@ -620,42 +630,19 @@
                 }
             }
 
-            const configLoja = JSON.parse(localStorage.getItem('vr_modas_config')) || {};
+            const configLoja = lerJsonSeguroHome(localStorage, 'vr_modas_config') || {};
             if (configLoja.email) aplicarEmailMenu(configLoja.email);
-
-            try {
-                if (typeof getSql === 'function') {
-                    const sql = await getSql();
-                    const configs = await sql`SELECT chave, valor FROM configuracoes;`;
-                    if (Array.isArray(configs) && configs.length > 0) {
-                        const mapa = {};
-                        configs.forEach(c => { mapa[c.chave] = c.valor; });
-                        localStorage.setItem('vr_modas_config', JSON.stringify({
-                            whatsapp: (mapa.whatsapp || '').replace(/\D/g, ''),
-                            email: mapa.email || ''
-                        }));
-                        if (mapa.email) aplicarEmailMenu(mapa.email);
-                    }
-                }
-            } catch (e) {
-                console.warn('Usando configurações locais:', e.message);
-            }
 
             const btnUsuario = document.getElementById('btn-usuario');
             const menuUsuario = document.getElementById('menu-usuario');
             const btnSair = document.getElementById('btn-sair-sessao');
 
             function carregarDadosUsuario() {
-                let usuarioAtivo = null;
-                try {
-                    usuarioAtivo = JSON.parse(sessionStorage.getItem('vr_usuario_ativo')) ||
-                        JSON.parse(localStorage.getItem('vr_usuario_ativo')) ||
-                        JSON.parse(sessionStorage.getItem('vr_cliente_dados')) ||
-                        JSON.parse(localStorage.getItem('vr_cliente_dados')) ||
-                        JSON.parse(localStorage.getItem('usuarioLogado'));
-                } catch (e) {
-                    console.error("Erro ao ler dados da sessão:", e);
-                }
+                const usuarioAtivo = lerJsonSeguroHome(sessionStorage, 'vr_usuario_ativo') ||
+                    lerJsonSeguroHome(localStorage, 'vr_usuario_ativo') ||
+                    lerJsonSeguroHome(sessionStorage, 'vr_cliente_dados') ||
+                    lerJsonSeguroHome(localStorage, 'vr_cliente_dados') ||
+                    lerJsonSeguroHome(localStorage, 'usuarioLogado');
 
                 const ehGestor = (usuarioAtivo && (usuarioAtivo.role === 'admin' || usuarioAtivo.role === 'owner')) ||
                     sessionStorage.getItem('vr_admin_logado') === 'true' ||
@@ -683,7 +670,7 @@
                 const linkPedidos = document.getElementById('link-pedidos-dropdown');
 
                 if (usuarioAtivo && usuarioAtivo.nome) {
-                    const primeiroNome = usuarioAtivo.nome.split(' ')[0];
+                    const primeiroNome = String(usuarioAtivo.nome).split(' ')[0];
                     if (textoUsuario) {
                         textoUsuario.innerText = primeiroNome;
                         textoUsuario.style.display = 'inline';
@@ -712,7 +699,13 @@
             }
 
             carregarDadosUsuario();
-            window.addEventListener('resize', carregarDadosUsuario);
+
+            // Recalcula só quando a tela para de mudar de tamanho (economiza processamento)
+            let timerResize = null;
+            window.addEventListener('resize', () => {
+                clearTimeout(timerResize);
+                timerResize = setTimeout(carregarDadosUsuario, 200);
+            });
 
             function alternarMenuPerfil(e) {
                 e.preventDefault();
@@ -740,15 +733,30 @@
                 btnSair.addEventListener('click', () => {
                     travarRolagemFundo(false);
                     sessionStorage.clear();
-                    localStorage.removeItem('vr_auth_token');
-                    localStorage.removeItem('vr_token');
-                    localStorage.removeItem('vr_usuario_ativo');
-                    localStorage.removeItem('vr_cliente_dados');
-                    localStorage.removeItem('vr_cliente_logado');
-                    localStorage.removeItem('vr_admin_logado');
-                    localStorage.removeItem('usuarioLogado');
+                    ['vr_auth_token', 'vr_token', 'vr_usuario_ativo', 'vr_cliente_dados',
+                     'vr_cliente_logado', 'vr_admin_logado', 'usuarioLogado', 'vr_modas_pedidos'
+                    ].forEach(chave => localStorage.removeItem(chave));
                     window.location.reload();
                 });
+            }
+
+            // Busca a configuração atualizada por último, sem atrasar o menu e o perfil
+            try {
+                if (typeof getSql === 'function') {
+                    const sql = await getSql();
+                    const configs = await sql`SELECT chave, valor FROM configuracoes;`;
+                    if (Array.isArray(configs) && configs.length > 0) {
+                        const mapa = {};
+                        configs.forEach(c => { mapa[c.chave] = c.valor; });
+                        localStorage.setItem('vr_modas_config', JSON.stringify({
+                            whatsapp: String(mapa.whatsapp || '').replace(/\D/g, ''),
+                            email: mapa.email || ''
+                        }));
+                        if (mapa.email) aplicarEmailMenu(mapa.email);
+                    }
+                }
+            } catch (e) {
+                console.warn('Usando configurações locais:', e && e.message);
             }
         });
     </script>

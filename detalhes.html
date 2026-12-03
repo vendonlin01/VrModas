@@ -10,6 +10,8 @@
     <link rel="stylesheet" href="./css/global.css">
     <link rel="stylesheet" href="./css/detalhes.css">
     <link rel="stylesheet" href="./css/gavetas.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
 
     <style>
@@ -292,7 +294,7 @@
 <body>
 
     <header class="header">
-        <a href="produtos.html" class="btn-voltar-home" id="btn-voltar" title="Voltar">
+        <a href="produtos.html" class="btn-voltar-home" id="btn-voltar" title="Voltar" aria-label="Voltar">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
                 stroke-linecap="round" stroke-linejoin="round">
                 <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -317,15 +319,16 @@
 
         <section class="produto-view">
             <div class="galeria">
-                <img src="" class="img-principal" id="detalhe-img" alt="Foto da Peça">
+                <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                    class="img-principal" id="detalhe-img" alt="Foto da Peça" fetchpriority="high" decoding="async">
             </div>
 
             <div class="info-produto">
                 <h1 id="detalhe-nome">Carregando peça...</h1>
 
                 <div class="barra-social-produto">
-                    <div class="bloco-estrelas-link" id="link-avaliacoes" title="Ver avaliações">
-                        <div class="estrelas-icones" id="detalhe-estrelas">
+                    <div class="bloco-estrelas-link" id="link-avaliacoes" title="Ver avaliações" role="button" tabindex="0">
+                        <div class="estrelas-icones" id="detalhe-estrelas" aria-hidden="true">
                             <span class="est-item">★</span>
                             <span class="est-item">★</span>
                             <span class="est-item">★</span>
@@ -362,9 +365,9 @@
                 <div class="quantidade-container">
                     <h4>Quantidade</h4>
                     <div class="controle-quantidade controle-qtd">
-                        <button type="button" class="btn-qtd btn-menos">-</button>
-                        <input type="number" id="qtd-produto" value="1" min="1" readonly>
-                        <button type="button" class="btn-qtd btn-mais">+</button>
+                        <button type="button" class="btn-qtd btn-menos" aria-label="Diminuir quantidade">-</button>
+                        <input type="number" id="qtd-produto" value="1" min="1" readonly aria-label="Quantidade">
+                        <button type="button" class="btn-qtd btn-mais" aria-label="Aumentar quantidade">+</button>
                     </div>
                 </div>
 
@@ -386,23 +389,24 @@
                 <h3>Avaliar esta peça</h3>
                 <div class="seletor-estrelas-input">
                     <span class="label-estrelas">Sua nota:</span>
-                    <div class="estrelas-clique" id="estrelas-clique">
-                        <span class="estrela-opcao ativa" data-valor="1">★</span>
-                        <span class="estrela-opcao ativa" data-valor="2">★</span>
-                        <span class="estrela-opcao ativa" data-valor="3">★</span>
-                        <span class="estrela-opcao ativa" data-valor="4">★</span>
-                        <span class="estrela-opcao ativa" data-valor="5">★</span>
+                    <div class="estrelas-clique" id="estrelas-clique" role="radiogroup" aria-label="Nota de 1 a 5 estrelas">
+                        <span class="estrela-opcao ativa" data-valor="1" aria-label="1 estrela">★</span>
+                        <span class="estrela-opcao ativa" data-valor="2" aria-label="2 estrelas">★</span>
+                        <span class="estrela-opcao ativa" data-valor="3" aria-label="3 estrelas">★</span>
+                        <span class="estrela-opcao ativa" data-valor="4" aria-label="4 estrelas">★</span>
+                        <span class="estrela-opcao ativa" data-valor="5" aria-label="5 estrelas">★</span>
                     </div>
                     <input type="hidden" id="nota-avaliacao-val" value="5">
                 </div>
 
                 <div class="grupo-campo-av">
-                    <input type="text" id="autor-avaliacao" placeholder="Seu nome completo" required>
+                    <input type="text" id="autor-avaliacao" placeholder="Seu nome completo" autocomplete="name"
+                        maxlength="80" aria-label="Seu nome" required>
                 </div>
 
                 <div class="grupo-campo-av">
-                    <textarea id="texto-avaliacao" rows="3" placeholder="Conte como foi sua experiência com a peça..."
-                        required></textarea>
+                    <textarea id="texto-avaliacao" rows="3" maxlength="1000" aria-label="Seu comentário"
+                        placeholder="Conte como foi sua experiência com a peça..." required></textarea>
                 </div>
 
                 <div class="acoes-form-av">
@@ -417,11 +421,11 @@
     </main>
 
     <!-- Modal do Guia de Medidas -->
-    <div id="modal-guia-medidas" class="modal-backdrop">
+    <div id="modal-guia-medidas" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="titulo-guia-medidas">
         <div class="modal-conteudo">
             <div class="modal-topo">
-                <h3>Tabela de Medidas (cm)</h3>
-                <button id="btn-fechar-guia-medidas" class="btn-fechar-modal">&times;</button>
+                <h3 id="titulo-guia-medidas">Tabela de Medidas (cm)</h3>
+                <button id="btn-fechar-guia-medidas" class="btn-fechar-modal" aria-label="Fechar guia de medidas">&times;</button>
             </div>
             <table class="tabela-medidas-app">
                 <thead>
@@ -466,7 +470,7 @@
     <div id="favoritos-lateral" class="carrinho-lateral">
         <div class="carrinho-header">
             <h2>Favoritos ❤️</h2>
-            <button id="fechar-favoritos" class="btn-fechar-carrinho">&times;</button>
+            <button id="fechar-favoritos" class="btn-fechar-carrinho" aria-label="Fechar favoritos">&times;</button>
         </div>
         <div id="lista-favoritos" class="itens-carrinho"></div>
     </div>
@@ -474,7 +478,7 @@
     <div id="carrinho-lateral" class="carrinho-lateral">
         <div class="carrinho-header">
             <h2>Sua Sacola</h2>
-            <button id="fechar-carrinho" class="btn-fechar-carrinho">&times;</button>
+            <button id="fechar-carrinho" class="btn-fechar-carrinho" aria-label="Fechar sacola">&times;</button>
         </div>
         <div id="lista-itens" class="itens-carrinho"></div>
         <div class="carrinho-footer">
@@ -491,5 +495,35 @@
     <script src="js/detalhes.js"></script>
     <script src="js/favoritos.js"></script>
     <script src="js/sacola.js"></script>
+
+    <!-- Fechamento do Guia de Medidas (Esc e toque fora) -->
+    <script>
+        (function () {
+            const modalGuia = document.getElementById('modal-guia-medidas');
+            if (!modalGuia) return;
+
+            function fecharGuia() {
+                modalGuia.style.display = 'none';
+            }
+
+            modalGuia.addEventListener('click', (e) => {
+                if (e.target === modalGuia) fecharGuia();
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && modalGuia.style.display && modalGuia.style.display !== 'none') {
+                    fecharGuia();
+                }
+            });
+
+            // Abre a lista de avaliações pelo teclado (Enter) também
+            const linkAvaliacoes = document.getElementById('link-avaliacoes');
+            if (linkAvaliacoes) {
+                linkAvaliacoes.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') linkAvaliacoes.click();
+                });
+            }
+        })();
+    </script>
 </body>
 </html>
