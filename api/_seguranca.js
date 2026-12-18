@@ -2,7 +2,9 @@
 // (o "_" no início do nome impede a Vercel de expor este arquivo como rota)
 import crypto from 'crypto';
 
-// Verifica o token JWT (assinatura, algoritmo e validade)
+// ==========================================================================
+// TOKEN JWT
+// ==========================================================================
 export function verificarTokenJwt(authHeader) {
     if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
         return { payload: null, motivo: 'ausente' };
@@ -45,6 +47,75 @@ export function verificarTokenJwt(authHeader) {
         return { payload: null, motivo: 'payload_invalido' };
     }
 }
+
+// ==========================================================================
+// PERFIL E PERMISSÕES DO PAINEL (sempre conferidos no banco)
+// ==========================================================================
+export async function perfilAtual(sql, payload) {
+    const roleToken = String(payload?.role || '').trim().toLowerCase();
+    if (roleToken !== 'admin' && roleToken !== 'owner') {
+        return { id: null, role: roleToken, permissoes: {}, email: String(payload?.email || '') };
+    }
+
+    const id = parseInt(payload.id, 10);
+    if (!id) return { id: null, role: 'cliente', permissoes: {}, email: '' };
+
+    const [u] = await sql`SELECT id, email, role, permissoes FROM usuarios WHERE id = ${id} LIMIT 1;`;
+    if (!u) return { id: null, role: 'cliente', permissoes: {}, email: '' };
+
+    let permissoes = u.permissoes;
+    if (typeof permissoes === 'string') {
+        try { permissoes = JSON.parse(permissoes); } catch { permissoes = {}; }
+    }
+    if (!permissoes || typeof permissoes !== 'object' || Array.isArray(permissoes)) permissoes = {};
+
+    return {
+        id: u.id,
+        email: String(u.email || ''),
+        role: String(u.role || 'cliente').trim().toLowerCase(),
+        permissoes
+    };
+}
+
+export function ehGestor(perfil) {
+    return perfil && (perfil.role === 'owner' || perfil.role === 'admin');
+}
+
+export function temModulo(perfil, modulo) {
+    if (!perfil) return false;
+    if (perfil.role === 'owner') return true;
+    if (perfil.role !== 'admin') return false;
+
+    const p = perfil.permissoes || {};
+    // Admin antigo sem nenhuma permissão definida = acesso total (mesma regra do painel)
+    if (Object.keys(p).length === 0) return true;
+    if (modulo === 'configuracoes') return p.configuracoes === true || p.config === true;
+    return p[modulo] === true;
+}
+
+// Confere o login e se a pessoa tem PELO MENOS UM dos módulos pedidos
+export async function exigirModulo(req, sql, modulos) {
+    const { payload, motivo } = verificarTokenJwt(req.headers.authorization);
+    if (!payload) {
+        return { ok: false, status: 401, erro: 'Sessão administrativa expirada ou inválida. Faça login novamente.', motivo };
+    }
+
+    const perfil = await perfilAtual(sql, payload);
+    if (!ehGestor(perfil)) {
+        return { ok: false, status: 403, erro: 'Acesso restrito à equipe da loja.' };
+    }
+
+    const lista = Array.isArray(modulos) ? modulos : [modulos];
+    if (!lista.some(m => temModulo(perfil, m))) {
+        return { ok: false, status: 403, erro: 'Você não tem permissão para esta área do painel.' };
+    }
+
+    return { ok: true, perfil };
+}
+
+// ==========================================================================
+// UTILIDADES
+// ==========================================================================
 
 // IP real do visitante (a Vercel preenche estes cabeçalhos)
 export function obterIp(req) {

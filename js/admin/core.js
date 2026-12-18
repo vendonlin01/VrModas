@@ -7,6 +7,7 @@ let usuarioAdminLogado = null;
 
 const mapaTitulos = {
     'secao-dashboard': { titulo: '📊 Dashboard de Vendas', sub: 'Métricas gerais e faturamento da VR Modas' },
+    'secao-balcao': { titulo: '🏪 Venda no Balcão', sub: 'Registre vendas da loja física com baixa automática no estoque' },
     'secao-relatorios': { titulo: '📅 Relatórios & Caixa', sub: 'Extrato diário, formas de pagamento e fechamento' },
     'secao-cadastro': { titulo: '➕ Cadastrar Nova Peça', sub: 'Adicione novidades e variações ao catálogo' },
     'secao-catalogo': { titulo: '📦 Catálogo & Estoque', sub: 'Gerencie peças ativas, preços e quantidades' },
@@ -19,6 +20,7 @@ const mapaTitulos = {
 // Qual módulo de permissão cada seção exige
 const MODULO_POR_SECAO = {
     'secao-dashboard': 'dashboard',
+    'secao-balcao': 'pedidos',
     'secao-relatorios': 'dashboard',
     'secao-cadastro': 'produtos',
     'secao-catalogo': 'produtos',
@@ -31,6 +33,7 @@ const MODULO_POR_SECAO = {
 // O que carregar quando cada aba é aberta (carregamento sob demanda)
 const CARREGADORES_SECAO = {
     'secao-dashboard': () => typeof atualizarDashboard === 'function' && atualizarDashboard(),
+    'secao-balcao': () => typeof carregarTelaBalcao === 'function' && carregarTelaBalcao(),
     'secao-relatorios': () => typeof carregarRelatorioDataSelecionada === 'function' && carregarRelatorioDataSelecionada(),
     'secao-catalogo': () => typeof carregarEAtualizarTabelaProdutos === 'function' && carregarEAtualizarTabelaProdutos(),
     'secao-pedidos': () => typeof carregarEAtualizarTabelaPedidos === 'function' && carregarEAtualizarTabelaPedidos(),
@@ -94,7 +97,10 @@ function aplicarPermissoesInterface() {
 }
 
 function primeiraSecaoPermitida() {
-    const ordem = ['secao-dashboard', 'secao-pedidos', 'secao-catalogo', 'secao-cadastro', 'secao-relatorios', 'secao-banners', 'secao-config', 'secao-equipe'];
+    const ordem = [
+        'secao-dashboard', 'secao-balcao', 'secao-pedidos', 'secao-catalogo', 'secao-cadastro',
+        'secao-relatorios', 'secao-banners', 'secao-config', 'secao-equipe'
+    ];
     return ordem.find(id => adminTemPermissao(MODULO_POR_SECAO[id])) || null;
 }
 

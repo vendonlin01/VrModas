@@ -1,6 +1,6 @@
 // api/db.js - Proxy SQL protegido: LISTA DE PERMISSÕES + JWT + permissão por módulo
 import { neon } from '@neondatabase/serverless';
-import { verificarTokenJwt } from './_seguranca.js';
+import { verificarTokenJwt, perfilAtual, temModulo, ehGestor as perfilEhGestor } from './_seguranca.js';
 
 const TAMANHO_MAX_SQL = 8000;
 const MAX_PARAMS = 200;
@@ -58,37 +58,6 @@ function analisarSql(sqlOriginal) {
         tocaUsuarios: /\bUSUARIOS\b/.test(upper),
         modificaDados: /\b(INSERT|UPDATE|DELETE|MERGE)\b/.test(upper)
     };
-}
-
-// ---------- Perfil real do usuário (conferido no banco) ----------
-async function perfilAtual(sql, payload) {
-    const roleToken = String(payload?.role || '').trim().toLowerCase();
-    if (roleToken !== 'admin' && roleToken !== 'owner') {
-        return { role: roleToken, permissoes: {} };
-    }
-
-    const id = parseInt(payload.id, 10);
-    if (!id) return { role: 'cliente', permissoes: {} };
-
-    const [u] = await sql`SELECT role, permissoes FROM usuarios WHERE id = ${id} LIMIT 1;`;
-    if (!u) return { role: 'cliente', permissoes: {} };
-
-    let permissoes = u.permissoes;
-    if (typeof permissoes === 'string') {
-        try { permissoes = JSON.parse(permissoes); } catch { permissoes = {}; }
-    }
-    if (!permissoes || typeof permissoes !== 'object' || Array.isArray(permissoes)) permissoes = {};
-
-    return { role: String(u.role || 'cliente').trim().toLowerCase(), permissoes };
-}
-
-function temModulo(perfil, modulo) {
-    if (perfil.role === 'owner') return true;
-    const p = perfil.permissoes || {};
-    // Admin antigo sem nenhuma permissão definida = acesso total (mesma regra do painel)
-    if (Object.keys(p).length === 0) return true;
-    if (modulo === 'configuracoes') return p.configuracoes === true || p.config === true;
-    return p[modulo] === true;
 }
 
 // ---------- Regras para ADMIN / DONO ----------
@@ -204,7 +173,7 @@ export default async function handler(req, res) {
     try {
         const { payload } = verificarTokenJwt(req.headers.authorization);
         const perfil = payload ? await perfilAtual(sql, payload) : { role: '', permissoes: {} };
-        ehGestor = perfil.role === 'owner' || perfil.role === 'admin';
+        ehGestor = perfilEhGestor(perfil);
 
         let motivoBloqueio = ehGestor
             ? regrasGestor(analise, perfil)

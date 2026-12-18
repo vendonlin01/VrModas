@@ -86,6 +86,7 @@
 
             <nav class="admin-nav" id="sidebar-nav">
                 <button type="button" class="nav-btn ativo" id="btn-nav-dashboard" data-alvo="secao-dashboard">📊 Dashboard</button>
+                <button type="button" class="nav-btn" id="btn-nav-balcao" data-alvo="secao-balcao">🏪 Venda no Balcão</button>
                 <button type="button" class="nav-btn" id="btn-nav-relatorios" data-alvo="secao-relatorios">📅 Relatórios & Caixa</button>
                 <button type="button" class="nav-btn" id="btn-nav-cadastro" data-alvo="secao-cadastro">➕ Nova Peça</button>
                 <button type="button" class="nav-btn" id="btn-nav-catalogo" data-alvo="secao-catalogo">📦 Catálogo</button>
@@ -139,6 +140,96 @@
                         <h3>👗 Distribuição de Peças por Categoria</h3>
                         <div style="position: relative; height: 280px; width: 100%;">
                             <canvas id="graficoCategorias"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 1.1 SEÇÃO: VENDA NO BALCÃO -->
+            <section id="secao-balcao" class="secao-admin">
+                <div class="admin-card">
+                    <h2>🏪 Venda no Balcão</h2>
+                    <p class="subtexto-card">Registre as vendas da loja física. O estoque do site é atualizado na hora (total e por cor).</p>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start;">
+
+                        <!-- Coluna 1: busca de peças -->
+                        <div style="background: #0d0d0d; border: 1px solid #262626; border-radius: 8px; padding: 14px;">
+                            <label for="balcao-busca" style="font-size: 12px; font-weight: 700; color: var(--dourado, #d4af37); text-transform: uppercase; display: block; margin-bottom: 8px;">🔎 Buscar peça</label>
+                            <input type="search" id="balcao-busca" placeholder="Nome da peça ou código (ex: #12)" autocomplete="off" maxlength="60"
+                                style="width: 100%; box-sizing: border-box; background: #141414; border: 1px solid #333; color: #fff; padding: 11px 12px; border-radius: 6px; font-size: 16px;">
+                            <div id="balcao-resultados" style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px; max-height: 460px; overflow-y: auto; -webkit-overflow-scrolling: touch;">
+                                <p style="color: #777; font-size: 12px; text-align: center; padding: 16px 0; margin: 0;">Digite para buscar no catálogo.</p>
+                            </div>
+                        </div>
+
+                        <!-- Coluna 2: itens e pagamento -->
+                        <div style="background: #0d0d0d; border: 1px solid #262626; border-radius: 8px; padding: 14px;">
+                            <h3 style="margin: 0 0 10px 0; font-size: 13px; color: var(--dourado, #d4af37); text-transform: uppercase;">🧾 Itens da venda</h3>
+                            <div id="balcao-itens" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;">
+                                <p style="color: #777; font-size: 12px; text-align: center; padding: 12px 0; margin: 0;">Nenhuma peça adicionada.</p>
+                            </div>
+
+                            <div style="display: flex; justify-content: space-between; font-size: 13px; color: #bbb; margin-bottom: 8px;">
+                                <span>Subtotal</span>
+                                <strong id="balcao-subtotal" style="color: #fff;">R$ 0,00</strong>
+                            </div>
+
+                            <div class="grupo-input" style="margin-bottom: 12px;">
+                                <label for="balcao-desconto" style="font-size: 12px; color: #bbb;">Desconto (R$)</label>
+                                <input type="number" id="balcao-desconto" min="0" step="0.01" placeholder="0,00" inputmode="decimal"
+                                    style="width: 100%; box-sizing: border-box; background: #141414; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 6px; font-size: 16px;">
+                            </div>
+
+                            <label style="font-size: 12px; font-weight: 700; color: var(--dourado, #d4af37); text-transform: uppercase; display: block; margin-bottom: 8px;">Forma de pagamento</label>
+                            <div id="balcao-formas" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 12px;">
+                                <button type="button" class="btn-forma-balcao" data-forma="DINHEIRO" style="padding: 10px 6px; border-radius: 6px; border: 1px solid #333; background: #1a1a1a; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;">💵 Dinheiro</button>
+                                <button type="button" class="btn-forma-balcao" data-forma="PIX" style="padding: 10px 6px; border-radius: 6px; border: 1px solid #333; background: #1a1a1a; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;">💠 Pix</button>
+                                <button type="button" class="btn-forma-balcao" data-forma="CREDITO" style="padding: 10px 6px; border-radius: 6px; border: 1px solid #333; background: #1a1a1a; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;">💳 Crédito</button>
+                                <button type="button" class="btn-forma-balcao" data-forma="DEBITO" style="padding: 10px 6px; border-radius: 6px; border: 1px solid #333; background: #1a1a1a; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;">💳 Débito</button>
+                            </div>
+
+                            <!-- Troco (só no dinheiro) -->
+                            <div id="balcao-troco-wrap" style="display: none; background: #141414; border: 1px solid #2a2a2a; border-radius: 6px; padding: 10px; margin-bottom: 12px;">
+                                <label for="balcao-recebido" style="font-size: 12px; color: #bbb; display: block; margin-bottom: 6px;">Valor recebido (R$)</label>
+                                <input type="number" id="balcao-recebido" min="0" step="0.01" placeholder="Ex: 200" inputmode="decimal"
+                                    style="width: 100%; box-sizing: border-box; background: #0d0d0d; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 6px; font-size: 16px;">
+                                <div style="display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px;">
+                                    <span style="color: #bbb;">Troco</span>
+                                    <strong id="balcao-troco" style="color: #4cd137;">R$ 0,00</strong>
+                                </div>
+                            </div>
+
+                            <details style="margin-bottom: 12px; background: #141414; border: 1px solid #2a2a2a; border-radius: 6px; padding: 8px 10px;">
+                                <summary style="cursor: pointer; font-size: 12px; color: #ccc; font-weight: 700;">👤 Dados do cliente (opcional)</summary>
+                                <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
+                                    <input type="text" id="balcao-cliente-nome" placeholder="Nome do cliente" maxlength="100"
+                                        style="background: #0d0d0d; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 6px; font-size: 16px;">
+                                    <input type="tel" id="balcao-cliente-whats" placeholder="WhatsApp (89) 99999-9999" maxlength="20" inputmode="tel"
+                                        style="background: #0d0d0d; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 6px; font-size: 16px;">
+                                    <input type="email" id="balcao-cliente-email" placeholder="E-mail (se tiver conta na loja)" maxlength="120" inputmode="email"
+                                        style="background: #0d0d0d; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 6px; font-size: 16px;">
+                                </div>
+                            </details>
+
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #262626; padding-top: 12px; margin-bottom: 12px;">
+                                <span style="font-size: 14px; font-weight: 700;">Total</span>
+                                <strong id="balcao-total" style="font-size: 22px; color: var(--dourado, #d4af37);">R$ 0,00</strong>
+                            </div>
+
+                            <button type="button" id="btn-finalizar-balcao" class="btn-salvar" style="width: 100%;">✅ Finalizar Venda</button>
+                            <button type="button" id="btn-limpar-balcao" style="width: 100%; margin-top: 8px; background: transparent; border: 1px solid #555; color: #aaa; padding: 10px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700;">✕ Limpar venda</button>
+                        </div>
+                    </div>
+
+                    <!-- Vendas de hoje -->
+                    <div style="margin-top: 22px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <h3 style="margin: 0; font-size: 13px; color: #ddd; text-transform: uppercase;">📋 Vendas de hoje no balcão</h3>
+                            <strong id="balcao-total-hoje" style="color: var(--dourado, #d4af37); font-size: 13px;">R$ 0,00</strong>
+                        </div>
+                        <div id="balcao-vendas-hoje" style="display: flex; flex-direction: column; gap: 6px;">
+                            <p style="color: #777; font-size: 12px; text-align: center; padding: 14px 0; margin: 0;">Nenhuma venda no balcão hoje.</p>
                         </div>
                     </div>
                 </div>
@@ -381,38 +472,7 @@
                     </div>
                 </div>
 
-                <div id="modal-detalhes-pedido" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 10000; align-items: center; justify-content: center; padding: 15px; backdrop-filter: blur(4px);">
-                    <div style="background: #141414; border: 1px solid #333; border-top: 3px solid var(--dourado, #d4af37); border-radius: 8px; max-width: 520px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 22px; color: #fff; box-sizing: border-box; box-shadow: 0 15px 40px rgba(0,0,0,0.9);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid #222; padding-bottom: 10px;">
-                            <div>
-                                <h3 id="modal-pedido-titulo" style="margin: 0; font-size: 16px; color: var(--dourado, #d4af37);">Detalhes do Pedido</h3>
-                                <small id="modal-pedido-data" style="color: #888; font-size: 11px;"></small>
-                            </div>
-                            <button type="button" onclick="fecharModalDetalhesPedido()" aria-label="Fechar detalhes" style="background: none; border: none; color: #ff5252; font-size: 20px; cursor: pointer; font-weight: bold;">✕</button>
-                        </div>
-
-                        <div style="background: #0d0d0d; border: 1px solid #252525; border-radius: 6px; padding: 12px; margin-bottom: 14px; font-size: 12px;">
-                            <div style="margin-bottom: 6px;"><strong>Cliente:</strong> <span id="modal-pedido-cliente" style="color: #fff;"></span></div>
-                            <div style="margin-bottom: 6px;"><strong>WhatsApp:</strong> <span id="modal-pedido-whats"></span></div>
-                            <div style="margin-bottom: 6px;"><strong>Modalidade:</strong> <span id="modal-pedido-tipo-envio"></span></div>
-                            <div style="margin-bottom: 6px;"><strong>Endereço:</strong> <span id="modal-pedido-endereco" style="color: #bbb;"></span></div>
-                            <div><strong>Forma de Pagamento:</strong> <span id="modal-pedido-pagamento" style="color: var(--dourado, #d4af37); font-weight: bold;"></span></div>
-                        </div>
-
-                        <h4 style="font-size: 13px; margin: 0 0 8px 0; color: #ddd; text-transform: uppercase;">Peças Selecionadas</h4>
-                        <div id="modal-pedido-itens" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px;"></div>
-
-                        <div style="display: flex; justify-content: space-between; align-items: center; background: #0a0a0a; border: 1px solid #282828; padding: 12px; border-radius: 6px; margin-bottom: 16px;">
-                            <span style="font-size: 13px; font-weight: 700;">Total Pago:</span>
-                            <strong id="modal-pedido-total" style="font-size: 18px; color: var(--dourado, #d4af37);"></strong>
-                        </div>
-
-                        <div style="display: flex; gap: 8px;">
-                            <button type="button" id="btn-modal-imprimir" style="flex: 1; background: #1f1f1f; border: 1px solid #444; color: #fff; padding: 10px; border-radius: 6px; cursor: pointer; font-weight: 700; font-size: 12px;">🖨️ Imprimir Recibo</button>
-                            <button type="button" onclick="fecharModalDetalhesPedido()" style="flex: 1; background: var(--dourado, #d4af37); color: #000; border: none; padding: 10px; border-radius: 6px; cursor: pointer; font-weight: 700; font-size: 12px;">Fechar</button>
-                        </div>
-                    </div>
-                </div>
+                <div id="modal-detalhes-pedido" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 10000; align-items: center; justify-content: center; padding: 15px; backdrop-filter: blur(4px);"></div>
             </section>
 
             <!-- 6. SEÇÃO: BANNERS -->
@@ -454,20 +514,19 @@
                     </form>
 
                     <div class="secao-banners-ativos" style="margin-top: 30px;">
-                        <h3>Banners Ativos na Loja</h3>
+                        <h3>Banners da Loja</h3>
                         <div id="lista-banners-admin"></div>
                     </div>
                 </div>
             </section>
 
-            <!-- 7. SEÇÃO: CONFIGURAÇÕES, RECEBIMENTO, INTEGRAÇÃO API DE PAGAMENTO & CUPONS -->
+            <!-- 7. SEÇÃO: CONFIGURAÇÕES -->
             <section id="secao-config" class="secao-admin">
                 <div class="admin-card">
                     <h2>⚙️ Configurações da Loja, Entregas & Pagamentos</h2>
                     <p class="subtexto-card">Configure os canais de suporte, modalidades de entrega, formas de pagamento e a integração com a API bancária/gateway.</p>
 
                     <form id="form-config-loja" class="form-admin">
-                        <!-- BLOCO 1: ATENDIMENTO -->
                         <div class="bloco-cadastro" style="margin-bottom: 18px;">
                             <h3 class="titulo-bloco">📞 1. Canais de Atendimento</h3>
                             <div class="linha-inputs">
@@ -484,7 +543,6 @@
                             </div>
                         </div>
 
-                        <!-- BLOCO 2: MODALIDADES DE RECEBIMENTO -->
                         <div class="bloco-cadastro" style="margin-bottom: 18px;">
                             <h3 class="titulo-bloco">📦 2. Opções de Recebimento Visíveis para o Cliente</h3>
                             <p style="font-size: 12px; color: #999; margin-bottom: 12px;">Escolha quais opções aparecem na sacola do cliente (pelo menos uma deve ficar ativa).</p>
@@ -507,7 +565,6 @@
                             </div>
                         </div>
 
-                        <!-- BLOCO 3: FORMAS DE PAGAMENTO & INTEGRAÇÃO API / GATEWAY -->
                         <div class="bloco-cadastro" style="margin-bottom: 18px;">
                             <h3 class="titulo-bloco">💳 3. Formas de Pagamento & Integração API do Banco / Gateway</h3>
                             <p style="font-size: 12px; color: #999; margin-bottom: 12px;">Ative os métodos disponíveis na sacola e configure o gateway que confirmará os pagamentos automaticamente via Webhook.</p>
@@ -645,7 +702,7 @@
                                     <input type="checkbox" id="perm-produtos" checked style="accent-color: var(--dourado, #d4af37); width: 16px; height: 16px;"> 👗 Produtos & Catálogo
                                 </label>
                                 <label style="color: #fff; font-size: 13px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
-                                    <input type="checkbox" id="perm-pedidos" style="accent-color: var(--dourado, #d4af37); width: 16px; height: 16px;"> 🛍️ Pedidos & Envios
+                                    <input type="checkbox" id="perm-pedidos" style="accent-color: var(--dourado, #d4af37); width: 16px; height: 16px;"> 🛍️ Pedidos, Envios & Balcão
                                 </label>
                                 <label style="color: #fff; font-size: 13px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
                                     <input type="checkbox" id="perm-banners" style="accent-color: var(--dourado, #d4af37); width: 16px; height: 16px;"> 🎨 Banners da Home
@@ -661,7 +718,7 @@
 
                     <h3 style="color: var(--dourado, #d4af37); font-size: 16px; margin-bottom: 12px;">Membros Ativos da Equipe</h3>
                     <div id="lista-equipe-admin" style="display: flex; flex-direction: column; gap: 10px;">
-                        <p style="color: var(--cinza-texto);">A carregar colaboradores...</p>
+                        <p style="color: var(--cinza-texto);">Carregando colaboradores...</p>
                     </div>
                 </div>
             </section>
@@ -675,6 +732,7 @@
     <script src="js/admin/core.js"></script>
     <script src="js/admin/relatorios.js"></script>
     <script src="js/admin/pedidos.js"></script>
+    <script src="js/admin/balcao.js"></script>
     <script src="js/admin/produtos.js"></script>
     <script src="js/admin/banners.js"></script>
     <script src="js/admin/equipe.js"></script>
@@ -684,7 +742,6 @@
     <!-- Webhook automático + Logout -->
     <script>
         (function () {
-            // URL do webhook acompanha o domínio real do site
             const campoWebhook = document.getElementById('config-webhook-url');
             if (campoWebhook && window.location.protocol === 'https:') {
                 campoWebhook.value = `${window.location.origin}/api/webhook-pagamento`;

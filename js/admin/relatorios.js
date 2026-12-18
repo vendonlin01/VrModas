@@ -7,160 +7,224 @@ let modoIntervaloAtivo = 'hoje';
 let dataInicioRelatorio = obterDataLocalHoje();
 let dataFimRelatorio = obterDataLocalHoje();
 let pedidosFiltradosPeriodo = [];
-let relatorioJaIniciado = false;
 let numeroBuscaRelatorio = 0;
 
 // Função de proteção compartilhada (js/db.js)
 const escaparAdminRelatorios = vrEscaparHtml;
 
-function formatarMoedaRel(valor) {
-    return Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
+const NOMES_FORMA_RELATORIO = {
+    PIX: 'Pix',
+    CREDITO: 'Crédito',
+    DEBITO: 'Débito',
+    DINHEIRO: 'Dinheiro'
+};
 
-function formatarDataParaIso(d) {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function formatarMoedaRelatorio(valor) {
+    return Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 function obterDataLocalHoje() {
     return formatarDataParaIso(new Date());
 }
 
+function formatarDataParaIso(d) {
+    const ano = d.getFullYear();
+    const mes = String(d.getMonth() + 1).padStart(2, '0');
+    const dia = String(d.getDate()).padStart(2, '0');
+    return `${ano}-${mes}-${dia}`;
+}
+
 function formatarDataBr(dataIso) {
     if (!dataIso) return '';
     const partes = String(dataIso).split('-');
-    return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : dataIso;
+    if (partes.length === 3) return `${partes[2]}/${partes[1]}/${partes[0]}`;
+    return dataIso;
 }
 
-function normalizarTexto(txt) {
-    return String(txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+// Converte o período (no fuso do celular/PC) em horários exatos.
+// Assim uma venda às 22h não "pula" para o dia seguinte.
+function limitesPeriodoLocal(inicioIso, fimIso) {
+    const [a1, m1, d1] = inicioIso.split('-').map(Number);
+    const [a2, m2, d2] = fimIso.split('-').map(Number);
+    const inicio = new Date(a1, m1 - 1, d1, 0, 0, 0, 0);
+    const fim = new Date(a2, m2 - 1, d2 + 1, 0, 0, 0, 0); // início do dia seguinte
+    return { inicio: inicio.toISOString(), fim: fim.toISOString() };
 }
 
-function ehConcluidoRel(status) {
-    const s = normalizarTexto(status);
-    return s.includes('concluid') || s.includes('pago');
+// Classifica a forma de pagamento em um dos 4 grupos
+function chaveFormaPagamento(forma) {
+    const f = String(forma || 'PIX').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (f.includes('DINHEIRO')) return 'DINHEIRO';
+    if (f.includes('CREDITO')) return 'CREDITO';
+    if (f.includes('DEBITO')) return 'DEBITO';
+    return 'PIX';
 }
 
-function ehCanceladoRel(status) {
-    return normalizarTexto(status).includes('cancel');
+function statusNormalizadoRelatorio(status) {
+    return String(status || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 }
 
-// Converte qualquer formato de pedido (resumido ou completo) no mesmo padrão
-function normalizarLinhaRelatorio(p) {
-    let pecas = p.total_pecas !== undefined && p.total_pecas !== null ? parseInt(p.total_pecas, 10) || 0 : null;
-    let resumo = p.resumo_pecas !== undefined ? String(p.resumo_pecas || '') : null;
-    let forma = p.forma_pagamento || null;
+// Lê um pedido vindo da consulta leve OU da consulta completa (reserva)
+function lerPedidoRelatorio(p) {
+    let itens = [];
+    let forma = 'PIX';
+    let origem = '';
 
-    if (pecas === null || resumo === null) {
-        let itens = [];
+    if (p.itens_resumo !== undefined) {
+        // Consulta leve: o banco já devolveu só nome + quantidade
+        try {
+            itens = typeof p.itens_resumo === 'string' ? JSON.parse(p.itens_resumo) : p.itens_resumo;
+        } catch (e) {
+            itens = [];
+        }
+        if (!Array.isArray(itens)) itens = [];
+        forma = p.forma_json || 'PIX';
+        origem = p.origem || '';
+    } else {
         try {
             const raw = typeof p.itens === 'string' ? JSON.parse(p.itens) : (p.itens || {});
-            if (Array.isArray(raw)) itens = raw;
-            else {
+            if (Array.isArray(raw)) {
+                itens = raw;
+            } else {
                 itens = Array.isArray(raw.itens) ? raw.itens : [];
-                forma = forma || raw.forma_pagamento;
+                forma = raw.forma_pagamento || p.forma_pagamento || 'PIX';
+                origem = raw.origem || (raw.tipo_envio === 'balcao' ? 'balcao' : '');
             }
-        } catch (e) { itens = []; }
-
-        pecas = itens.reduce((acc, i) => acc + (parseInt(i.quantidade || 1, 10) || 1), 0);
-        resumo = itens.map(i => `${i.quantidade || 1}x ${i.nome}`).join(', ');
+        } catch (e) {
+            itens = [];
+        }
     }
 
-    const data = p.criado_em ? new Date(p.criado_em) : null;
-
+    const statusNorm = statusNormalizadoRelatorio(p.status);
     return {
         id: parseInt(p.id, 10),
         cliente: p.cliente_nome || 'Cliente',
         status: p.status || 'Pendente',
-        total: Number(p.total || 0),
-        data: data && !isNaN(data) ? data : null,
-        forma: String(forma || 'PIX').toUpperCase(),
-        pecas,
-        resumo: resumo || 'Peça'
+        total: Number(p.total || p.valor_total || 0),
+        criadoEm: p.criado_em,
+        itens,
+        formaChave: chaveFormaPagamento(forma),
+        ehBalcao: origem === 'balcao',
+        concluido: statusNorm.includes('concluid') || statusNorm.includes('pago'),
+        cancelado: statusNorm.includes('cancel')
     };
 }
 
-// Uma única conta para a tela e para a impressão
+// Soma tudo do período (usado na tela E no fechamento impresso)
 function calcularResumoPeriodo(pedidos) {
-    const r = { faturamento: 0, concluidos: 0, pecas: 0, pix: 0, credito: 0, debito: 0 };
+    const r = {
+        faturamento: 0,
+        concluidos: 0,
+        pecas: 0,
+        pix: 0,
+        credito: 0,
+        debito: 0,
+        dinheiro: 0,
+        balcao: 0,
+        site: 0,
+        qtdBalcao: 0,
+        qtdSite: 0
+    };
 
     pedidos.forEach(p => {
-        if (!ehConcluidoRel(p.status)) return;
+        if (!p.concluido) return;
+
         r.faturamento += p.total;
         r.concluidos++;
-        r.pecas += p.pecas;
+        p.itens.forEach(i => { r.pecas += parseInt(i.quantidade || 1, 10) || 1; });
 
-        const forma = normalizarTexto(p.forma).toUpperCase();
-        if (forma.includes('CREDITO')) r.credito += p.total;
-        else if (forma.includes('DEBITO')) r.debito += p.total;
+        if (p.formaChave === 'DINHEIRO') r.dinheiro += p.total;
+        else if (p.formaChave === 'CREDITO') r.credito += p.total;
+        else if (p.formaChave === 'DEBITO') r.debito += p.total;
         else r.pix += p.total;
+
+        if (p.ehBalcao) { r.balcao += p.total; r.qtdBalcao++; }
+        else { r.site += p.total; r.qtdSite++; }
     });
 
     r.ticketMedio = r.concluidos > 0 ? r.faturamento / r.concluidos : 0;
     return r;
 }
 
-function injetarEstruturaRelatorios() {
-    const container = document.getElementById('secao-relatorios');
-    if (!container || container.innerHTML.trim() !== '') return;
-
-    const botaoPeriodo = (id, texto, ativo) => `
-        <button type="button" class="btn-filtro-periodo ${ativo ? 'ativo' : ''}" data-periodo="${id}" style="background: ${ativo ? 'var(--dourado, #d4af37)' : '#181818'}; color: ${ativo ? '#000' : '#fff'}; border: 1px solid ${ativo ? 'var(--dourado, #d4af37)' : '#333'}; padding: 6px 12px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer;">${texto}</button>
-    `;
-
-    const cartao = (classe, titulo, id, valor) => `
-        <div class="dash-card ${classe}" style="padding: 12px 10px;">
-            <h3 style="font-size: 10px; margin-bottom: 6px;">${titulo}</h3>
-            <p id="${id}" style="font-size: 18px;">${valor}</p>
-        </div>
-    `;
-
-    const caixaPagamento = (rotulo, id, cor) => `
+function caixaPagamento(rotulo, id, cor) {
+    return `
         <div style="background: #161616; padding: 8px; border-radius: 6px; border: 1px solid #2a2a2a; text-align: center;">
             <small style="color: #777; font-size: 10px; display: block;">${rotulo}</small>
             <strong id="${id}" style="font-size: 13.5px; color: ${cor};">R$ 0,00</strong>
         </div>
     `;
+}
+
+function botaoPeriodo(periodo, rotulo, ativo) {
+    return `<button type="button" class="btn-filtro-periodo${ativo ? ' ativo' : ''}" data-periodo="${periodo}" style="background: ${ativo ? 'var(--dourado, #d4af37)' : '#181818'}; color: ${ativo ? '#000' : '#fff'}; border: 1px solid ${ativo ? 'var(--dourado, #d4af37)' : '#333'}; padding: 6px 12px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer;">${rotulo}</button>`;
+}
+
+function injetarEstruturaRelatorios() {
+    const container = document.getElementById('secao-relatorios');
+    if (!container || container.innerHTML.trim() !== '') return;
 
     container.innerHTML = `
         <div class="admin-card" style="padding: 16px 14px;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
                 <div>
                     <h2 style="margin: 0; font-size: 17px;">📅 Relatório de Vendas & Caixa</h2>
-                    <p class="subtexto-card" style="margin: 3px 0 0 0; font-size: 12px;">Métricas consolidadas por período da VR Modas.</p>
+                    <p class="subtexto-card" style="margin: 3px 0 0 0; font-size: 12px;">Site + Balcão, consolidados por período.</p>
                 </div>
-                <button type="button" id="btn-imprimir-fechamento-dia" style="background: var(--dourado, #d4af37); color: #000; border: none; padding: 8px 14px; border-radius: 6px; font-weight: 700; font-size: 11.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">🖨️ Imprimir Fechamento</button>
+                <button type="button" id="btn-imprimir-fechamento-dia" style="background: var(--dourado, #d4af37); color: #000; border: none; padding: 8px 14px; border-radius: 6px; font-weight: 700; font-size: 11.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
+                    🖨️ Imprimir Fechamento
+                </button>
             </div>
 
             <div style="background: #0e0e0e; border: 1px solid #242424; padding: 12px; border-radius: 8px; margin-bottom: 16px;">
-                <label style="font-size: 10.5px; text-transform: uppercase; color: var(--dourado, #d4af37); font-weight: 700; display: block; margin-bottom: 8px;">Filtrar Período:</label>
+                <label for="filtro-data-relatorio" style="font-size: 10.5px; text-transform: uppercase; color: var(--dourado, #d4af37); font-weight: 700; display: block; margin-bottom: 8px;">Filtrar Período:</label>
+
                 <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
                     ${botaoPeriodo('hoje', 'Hoje', true)}
                     ${botaoPeriodo('ontem', 'Ontem', false)}
                     ${botaoPeriodo('7dias', '7 Dias', false)}
                     ${botaoPeriodo('15dias', '15 Dias', false)}
                     ${botaoPeriodo('30dias', '30 Dias', false)}
+
                     <div style="display: inline-flex; align-items: center; gap: 5px; margin-left: auto;">
-                        <input type="date" id="filtro-data-relatorio" aria-label="Escolher data" style="background: #181818; border: 1px solid #333; color: #fff; padding: 5px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; font-family: 'Montserrat', sans-serif;">
+                        <input type="date" id="filtro-data-relatorio" style="background: #181818; border: 1px solid #333; color: #fff; padding: 5px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; font-family: 'Montserrat', sans-serif;">
                     </div>
                 </div>
-                <div style="margin-top: 6px; font-size: 11px; color: #777;">
+
+                <div id="aviso-periodo-atual" style="margin-top: 6px; font-size: 11px; color: #777;">
                     Período: <strong style="color: var(--dourado, #d4af37);" id="texto-periodo-vigente">Hoje</strong>
                 </div>
             </div>
 
             <div class="dashboard-cards" style="margin-bottom: 16px; gap: 8px;">
-                ${cartao('borda-dourada', 'Faturamento', 'relatorio-total-dia', 'R$ 0,00')}
-                ${cartao('borda-azul', 'Concluídos', 'relatorio-pedidos-dia', '0')}
-                ${cartao('borda-verde', 'Peças Vendidas', 'relatorio-pecas-dia', '0 un')}
-                ${cartao('borda-vermelha', 'Ticket Médio', 'relatorio-ticket-medio', 'R$ 0,00')}
+                <div class="dash-card borda-dourada" style="padding: 12px 10px;">
+                    <h3 style="font-size: 10px; margin-bottom: 6px;">Faturamento</h3>
+                    <p id="relatorio-total-dia" style="font-size: 18px;">R$ 0,00</p>
+                </div>
+                <div class="dash-card borda-azul" style="padding: 12px 10px;">
+                    <h3 style="font-size: 10px; margin-bottom: 6px;">Concluídos</h3>
+                    <p id="relatorio-pedidos-dia" style="font-size: 18px;">0</p>
+                </div>
+                <div class="dash-card borda-verde" style="padding: 12px 10px;">
+                    <h3 style="font-size: 10px; margin-bottom: 6px;">Peças Vendidas</h3>
+                    <p id="relatorio-pecas-dia" style="font-size: 18px;">0 un</p>
+                </div>
+                <div class="dash-card borda-vermelha" style="padding: 12px 10px;">
+                    <h3 style="font-size: 10px; margin-bottom: 6px;">Ticket Médio</h3>
+                    <p id="relatorio-ticket-medio" style="font-size: 18px;">R$ 0,00</p>
+                </div>
             </div>
 
             <div style="background: #101010; border: 1px solid #222; border-radius: 8px; padding: 12px; margin-bottom: 18px;">
                 <h3 style="color: var(--dourado, #d4af37); font-size: 11.5px; margin: 0 0 8px 0; text-transform: uppercase;">💳 Formas de Pagamento</h3>
-                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px;">
                     ${caixaPagamento('PIX', 'rel-pag-pix', '#4cd137')}
                     ${caixaPagamento('Crédito', 'rel-pag-credito', '#4a90e2')}
                     ${caixaPagamento('Débito', 'rel-pag-debito', '#e67e22')}
+                    ${caixaPagamento('💵 Dinheiro', 'rel-pag-dinheiro', '#f1c40f')}
+                </div>
+                <div id="rel-origem-vendas" style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #2a2a2a; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: #aaa;">
+                    <span>🌐 Site: <strong id="rel-origem-site" style="color: #fff;">R$ 0,00</strong></span>
+                    <span>🏪 Balcão: <strong id="rel-origem-balcao" style="color: #66bb6a;">R$ 0,00</strong></span>
                 </div>
             </div>
 
@@ -170,7 +234,7 @@ function injetarEstruturaRelatorios() {
             </div>
 
             <div id="container-extrato-pedidos" style="background: #0d0d0d; border: 1px solid #222; border-radius: 8px; padding: 6px; max-height: 380px; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 6px;">
-                <p style="text-align: center; color: #777; font-size: 12px; padding: 20px 0; margin: 0;">Carregando extrato...</p>
+                <p style="text-align: center; color: #777; font-size: 12px; padding: 20px 0; margin: 0;">Abra esta aba para carregar o extrato.</p>
             </div>
         </div>
     `;
@@ -178,23 +242,28 @@ function injetarEstruturaRelatorios() {
     configurarEventosFiltros();
 }
 
-function marcarBotaoPeriodo(botaoAtivo) {
-    document.querySelectorAll('.btn-filtro-periodo').forEach(b => {
-        const ativo = b === botaoAtivo;
-        b.classList.toggle('ativo', ativo);
-        b.style.background = ativo ? 'var(--dourado, #d4af37)' : '#181818';
-        b.style.color = ativo ? '#000' : '#fff';
-        b.style.borderColor = ativo ? 'var(--dourado, #d4af37)' : '#333';
+function desmarcarBotoesPeriodo(botoes) {
+    botoes.forEach(b => {
+        b.classList.remove('ativo');
+        b.style.background = '#181818';
+        b.style.color = '#fff';
+        b.style.borderColor = '#333';
     });
 }
 
 function configurarEventosFiltros() {
+    const botoesPeriodo = document.querySelectorAll('.btn-filtro-periodo');
     const inputData = document.getElementById('filtro-data-relatorio');
     const btnImprimir = document.getElementById('btn-imprimir-fechamento-dia');
 
-    document.querySelectorAll('.btn-filtro-periodo').forEach(btn => {
+    botoesPeriodo.forEach(btn => {
         btn.onclick = () => {
-            marcarBotaoPeriodo(btn);
+            desmarcarBotoesPeriodo(botoesPeriodo);
+            btn.classList.add('ativo');
+            btn.style.background = 'var(--dourado, #d4af37)';
+            btn.style.color = '#000';
+            btn.style.borderColor = 'var(--dourado, #d4af37)';
+
             definirIntervaloDatas(btn.getAttribute('data-periodo'));
             carregarRelatorioDataSelecionada();
         };
@@ -204,8 +273,8 @@ function configurarEventosFiltros() {
         inputData.value = dataInicioRelatorio;
         inputData.max = obterDataLocalHoje();
         inputData.onchange = (e) => {
-            if (!e.target.value) return;
-            marcarBotaoPeriodo(null);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) return;
+            desmarcarBotoesPeriodo(botoesPeriodo);
             modoIntervaloAtivo = 'custom';
             dataInicioRelatorio = e.target.value;
             dataFimRelatorio = e.target.value;
@@ -221,28 +290,27 @@ function definirIntervaloDatas(periodo) {
     modoIntervaloAtivo = periodo;
     dataFimRelatorio = obterDataLocalHoje();
 
-    const diasAtras = (n) => {
-        const d = new Date();
-        d.setDate(d.getDate() - n);
-        return formatarDataParaIso(d);
-    };
+    const diasAtras = { '7dias': 6, '15dias': 14, '30dias': 29 };
 
-    if (periodo === 'hoje') {
-        dataInicioRelatorio = dataFimRelatorio;
-        atualizarTextoPeriodoVigente(`Hoje (${formatarDataBr(dataInicioRelatorio)})`);
-    } else if (periodo === 'ontem') {
-        dataInicioRelatorio = diasAtras(1);
+    if (periodo === 'ontem') {
+        const d = new Date();
+        d.setDate(d.getDate() - 1);
+        dataInicioRelatorio = formatarDataParaIso(d);
         dataFimRelatorio = dataInicioRelatorio;
         atualizarTextoPeriodoVigente(`Ontem (${formatarDataBr(dataInicioRelatorio)})`);
+    } else if (diasAtras[periodo] !== undefined) {
+        const d = new Date();
+        d.setDate(d.getDate() - diasAtras[periodo]);
+        dataInicioRelatorio = formatarDataParaIso(d);
+        atualizarTextoPeriodoVigente(`Últimos ${diasAtras[periodo] + 1} dias (${formatarDataBr(dataInicioRelatorio)} até ${formatarDataBr(dataFimRelatorio)})`);
     } else {
-        const mapa = { '7dias': 7, '15dias': 15, '30dias': 30 };
-        const dias = mapa[periodo] || 1;
-        dataInicioRelatorio = diasAtras(dias - 1);
-        atualizarTextoPeriodoVigente(`Últimos ${dias} dias (${formatarDataBr(dataInicioRelatorio)} até ${formatarDataBr(dataFimRelatorio)})`);
+        modoIntervaloAtivo = 'hoje';
+        dataInicioRelatorio = dataFimRelatorio;
+        atualizarTextoPeriodoVigente(`Hoje (${formatarDataBr(dataInicioRelatorio)})`);
     }
 
     const inputData = document.getElementById('filtro-data-relatorio');
-    if (inputData && periodo === 'hoje') inputData.value = dataInicioRelatorio;
+    if (inputData) inputData.value = dataInicioRelatorio;
 }
 
 function atualizarTextoPeriodoVigente(texto) {
@@ -250,79 +318,127 @@ function atualizarTextoPeriodoVigente(texto) {
     if (el) el.innerText = texto;
 }
 
-// Busca com 1 dia de folga em cada ponta; o corte exato é feito no HORÁRIO LOCAL
-async function buscarPedidosDoPeriodo(sql) {
+// Busca os pedidos do período. Primeiro tenta a consulta LEVE (sem fotos);
+// se o banco recusar, usa a consulta completa como reserva.
+async function buscarPedidosPeriodo(sql, inicio, fim) {
     try {
-        // Versão resumida: sem fotos nem itens completos
         return await sql`
-            SELECT
-                id, cliente_nome, status, total, criado_em,
-                COALESCE(itens::jsonb ->> 'forma_pagamento', 'PIX') AS forma_pagamento,
-                COALESCE((
-                    SELECT SUM(COALESCE((x ->> 'quantidade')::int, 1))
-                    FROM jsonb_array_elements(
-                        CASE WHEN jsonb_typeof(itens::jsonb) = 'array'
-                             THEN itens::jsonb
-                             ELSE COALESCE(itens::jsonb -> 'itens', '[]'::jsonb) END
-                    ) x
-                ), 0) AS total_pecas,
-                COALESCE((
-                    SELECT string_agg(COALESCE(x ->> 'quantidade', '1') || 'x ' || COALESCE(x ->> 'nome', ''), ', ')
-                    FROM jsonb_array_elements(
-                        CASE WHEN jsonb_typeof(itens::jsonb) = 'array'
-                             THEN itens::jsonb
-                             ELSE COALESCE(itens::jsonb -> 'itens', '[]'::jsonb) END
-                    ) x
-                ), '') AS resumo_pecas
+            SELECT id, cliente_nome, status, total, criado_em,
+                   itens::jsonb ->> 'forma_pagamento' AS forma_json,
+                   itens::jsonb ->> 'origem' AS origem,
+                   (
+                       SELECT COALESCE(jsonb_agg(jsonb_build_object('nome', e ->> 'nome', 'quantidade', e ->> 'quantidade')), '[]'::jsonb)
+                       FROM jsonb_array_elements(
+                           CASE WHEN jsonb_typeof(itens::jsonb) = 'array' THEN itens::jsonb
+                                ELSE COALESCE(itens::jsonb -> 'itens', '[]'::jsonb) END
+                       ) AS e
+                   ) AS itens_resumo
             FROM pedidos
-            WHERE criado_em >= ${dataInicioRelatorio}::date - INTERVAL '1 day'
-              AND criado_em < ${dataFimRelatorio}::date + INTERVAL '2 days'
+            WHERE criado_em >= ${inicio}::timestamptz
+              AND criado_em < ${fim}::timestamptz
             ORDER BY id DESC;
         `;
-    } catch (erroResumo) {
-        console.warn('Busca resumida indisponível, usando a completa:', erroResumo.message);
+    } catch (e) {
+        console.warn('Consulta leve do relatório indisponível, usando completa:', e.message);
         return await sql`
             SELECT * FROM pedidos
-            WHERE criado_em >= ${dataInicioRelatorio}::date - INTERVAL '1 day'
-              AND criado_em < ${dataFimRelatorio}::date + INTERVAL '2 days'
+            WHERE criado_em >= ${inicio}::timestamptz
+              AND criado_em < ${fim}::timestamptz
             ORDER BY id DESC;
         `;
     }
 }
 
 async function carregarRelatorioDataSelecionada() {
-    if (typeof adminTemPermissao === 'function' && !adminTemPermissao('dashboard')) return;
-
     injetarEstruturaRelatorios();
-    if (!relatorioJaIniciado) {
-        relatorioJaIniciado = true;
-        definirIntervaloDatas('hoje');
-    }
 
-    const buscaAtual = ++numeroBuscaRelatorio;
+    const minhaBusca = ++numeroBuscaRelatorio;
     const containerExtrato = document.getElementById('container-extrato-pedidos');
+    const elContagem = document.getElementById('contagem-pedidos-box');
+
     if (containerExtrato) {
         containerExtrato.innerHTML = `<p style="text-align: center; color: #777; font-size: 12px; padding: 20px 0; margin: 0;">Buscando vendas...</p>`;
     }
 
     try {
         const sql = await getSql();
-        const linhas = await buscarPedidosDoPeriodo(sql);
+        const { inicio, fim } = limitesPeriodoLocal(dataInicioRelatorio, dataFimRelatorio);
+        const linhas = await buscarPedidosPeriodo(sql, inicio, fim);
 
-        // Ignora respostas de cliques anteriores
-        if (buscaAtual !== numeroBuscaRelatorio) return;
+        // Se o usuário trocou de período durante a busca, ignora este resultado
+        if (minhaBusca !== numeroBuscaRelatorio) return;
 
-        pedidosFiltradosPeriodo = (Array.isArray(linhas) ? linhas : [])
-            .map(normalizarLinhaRelatorio)
-            .filter(p => {
-                if (!p.data) return false;
-                const dia = formatarDataParaIso(p.data); // dia no horário do Brasil
-                return dia >= dataInicioRelatorio && dia <= dataFimRelatorio;
-            });
+        pedidosFiltradosPeriodo = (Array.isArray(linhas) ? linhas : []).map(lerPedidoRelatorio);
+        const r = calcularResumoPeriodo(pedidosFiltradosPeriodo);
 
-        renderizarRelatorio();
+        const definir = (id, texto) => {
+            const el = document.getElementById(id);
+            if (el) el.innerText = texto;
+        };
+
+        definir('relatorio-total-dia', formatarMoedaRelatorio(r.faturamento));
+        definir('relatorio-pedidos-dia', String(r.concluidos));
+        definir('relatorio-pecas-dia', `${r.pecas} un`);
+        definir('relatorio-ticket-medio', formatarMoedaRelatorio(r.ticketMedio));
+        definir('rel-pag-pix', formatarMoedaRelatorio(r.pix));
+        definir('rel-pag-credito', formatarMoedaRelatorio(r.credito));
+        definir('rel-pag-debito', formatarMoedaRelatorio(r.debito));
+        definir('rel-pag-dinheiro', formatarMoedaRelatorio(r.dinheiro));
+        definir('rel-origem-site', `${formatarMoedaRelatorio(r.site)} (${r.qtdSite})`);
+        definir('rel-origem-balcao', `${formatarMoedaRelatorio(r.balcao)} (${r.qtdBalcao})`);
+
+        if (elContagem) elContagem.innerText = `${pedidosFiltradosPeriodo.length} registro(s)`;
+        if (!containerExtrato) return;
+
+        if (pedidosFiltradosPeriodo.length === 0) {
+            containerExtrato.innerHTML = `<p style="text-align: center; color: #777; font-size: 12px; padding: 25px 0; margin: 0;">Nenhum pedido no período selecionado.</p>`;
+            return;
+        }
+
+        containerExtrato.innerHTML = pedidosFiltradosPeriodo.map(p => {
+            const dataObj = p.criadoEm ? new Date(p.criadoEm) : null;
+            const hora = dataObj && !isNaN(dataObj) ? dataObj.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+            const diaCurto = dataObj && !isNaN(dataObj) && dataInicioRelatorio !== dataFimRelatorio
+                ? `${dataObj.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} `
+                : '';
+
+            const resumoPecas = escaparAdminRelatorios(p.itens.map(i => `${i.quantidade || 1}x ${i.nome}`).join(', ') || 'Peça');
+            const corBadge = p.cancelado ? '#ff4d4d' : (p.concluido ? '#4cd137' : '#e67e22');
+            const bgBadge = p.cancelado ? 'rgba(255,77,77,0.1)' : (p.concluido ? 'rgba(76,209,55,0.1)' : 'rgba(230,126,34,0.1)');
+            const seloBalcao = p.ehBalcao
+                ? '<span style="font-size: 10px; padding: 1px 5px; border-radius: 3px; background: rgba(76,175,80,0.15); color: #66bb6a; border: 1px solid rgba(76,175,80,0.4); font-weight: 700;">🏪 Balcão</span>'
+                : '';
+
+            return `
+                <div style="background: #141414; border: 1px solid #242424; border-radius: 6px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                    <div style="flex: 1; min-width: 0;">
+                        <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px; flex-wrap: wrap;">
+                            <strong style="color: var(--dourado, #d4af37); font-size: 12.5px;">#${p.id}</strong>
+                            <span style="color: #777; font-size: 11px;">• ${escaparAdminRelatorios(diaCurto + hora)}</span>
+                            <span style="font-size: 10px; padding: 1px 5px; border-radius: 3px; background: #222; color: #aaa; text-transform: uppercase;">${escaparAdminRelatorios(NOMES_FORMA_RELATORIO[p.formaChave])}</span>
+                            ${seloBalcao}
+                        </div>
+                        <div style="font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                            ${escaparAdminRelatorios(p.cliente)}
+                        </div>
+                        <div style="font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                            ${resumoPecas}
+                        </div>
+                    </div>
+
+                    <div style="text-align: right; flex-shrink: 0;">
+                        <div style="color: var(--dourado, #d4af37); font-weight: 700; font-size: 13.5px; margin-bottom: 3px;">
+                            ${formatarMoedaRelatorio(p.total)}
+                        </div>
+                        <span style="font-size: 10px; font-weight: 700; color: ${corBadge}; background: ${bgBadge}; border: 1px solid ${corBadge}; padding: 2px 6px; border-radius: 4px; display: inline-block;">
+                            ${escaparAdminRelatorios(p.status)}
+                        </span>
+                    </div>
+                </div>
+            `;
+        }).join('');
     } catch (e) {
-        if (buscaAtual !== numeroBuscaRelatorio) return;
+        if (minhaBusca !== numeroBuscaRelatorio) return;
         console.error('Erro ao carregar relatório do período:', e);
         if (containerExtrato) {
             containerExtrato.innerHTML = `<p style="color: #ff5252; text-align: center; padding: 15px; font-size: 12px; margin: 0;">Falha: ${escaparAdminRelatorios(e.message)}</p>`;
@@ -330,61 +446,6 @@ async function carregarRelatorioDataSelecionada() {
     }
 }
 window.carregarRelatorioDataSelecionada = carregarRelatorioDataSelecionada;
-
-function renderizarRelatorio() {
-    const r = calcularResumoPeriodo(pedidosFiltradosPeriodo);
-
-    const definirTexto = (id, valor) => {
-        const el = document.getElementById(id);
-        if (el) el.innerText = valor;
-    };
-    definirTexto('relatorio-total-dia', formatarMoedaRel(r.faturamento));
-    definirTexto('relatorio-pedidos-dia', r.concluidos);
-    definirTexto('relatorio-pecas-dia', `${r.pecas} un`);
-    definirTexto('relatorio-ticket-medio', formatarMoedaRel(r.ticketMedio));
-    definirTexto('rel-pag-pix', formatarMoedaRel(r.pix));
-    definirTexto('rel-pag-credito', formatarMoedaRel(r.credito));
-    definirTexto('rel-pag-debito', formatarMoedaRel(r.debito));
-    definirTexto('contagem-pedidos-box', `${pedidosFiltradosPeriodo.length} registro(s)`);
-
-    const containerExtrato = document.getElementById('container-extrato-pedidos');
-    if (!containerExtrato) return;
-
-    if (pedidosFiltradosPeriodo.length === 0) {
-        containerExtrato.innerHTML = `<p style="text-align: center; color: #777; font-size: 12px; padding: 25px 0; margin: 0;">Nenhum pedido no período selecionado.</p>`;
-        return;
-    }
-
-    containerExtrato.innerHTML = pedidosFiltradosPeriodo.map(p => {
-        const hora = p.data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-        const mostrarDia = dataInicioRelatorio !== dataFimRelatorio
-            ? `${String(p.data.getDate()).padStart(2, '0')}/${String(p.data.getMonth() + 1).padStart(2, '0')} `
-            : '';
-
-        const cancelado = ehCanceladoRel(p.status);
-        const concluido = ehConcluidoRel(p.status);
-        const corBadge = cancelado ? '#ff4d4d' : (concluido ? '#4cd137' : '#e67e22');
-        const bgBadge = cancelado ? 'rgba(255,77,77,0.1)' : (concluido ? 'rgba(76,209,55,0.1)' : 'rgba(230,126,34,0.1)');
-
-        return `
-            <div style="background: #141414; border: 1px solid #242424; border-radius: 6px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                <div style="flex: 1; min-width: 0;">
-                    <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px;">
-                        <strong style="color: var(--dourado, #d4af37); font-size: 12.5px;">#${p.id}</strong>
-                        <span style="color: #777; font-size: 11px;">• ${escaparAdminRelatorios(mostrarDia + hora)}</span>
-                        <span style="font-size: 10px; padding: 1px 5px; border-radius: 3px; background: #222; color: #aaa; text-transform: uppercase;">${escaparAdminRelatorios(p.forma)}</span>
-                    </div>
-                    <div style="font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escaparAdminRelatorios(p.cliente)}</div>
-                    <div style="font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escaparAdminRelatorios(p.resumo)}</div>
-                </div>
-                <div style="text-align: right; flex-shrink: 0;">
-                    <div style="color: var(--dourado, #d4af37); font-weight: 700; font-size: 13.5px; margin-bottom: 3px;">${formatarMoedaRel(p.total)}</div>
-                    <span style="font-size: 10px; font-weight: 700; color: ${corBadge}; background: ${bgBadge}; border: 1px solid ${corBadge}; padding: 2px 6px; border-radius: 4px; display: inline-block;">${escaparAdminRelatorios(p.status)}</span>
-                </div>
-            </div>
-        `;
-    }).join('');
-}
 
 function imprimirFechamentoDoDia() {
     if (!pedidosFiltradosPeriodo || pedidosFiltradosPeriodo.length === 0) {
@@ -394,15 +455,19 @@ function imprimirFechamentoDoDia() {
 
     const r = calcularResumoPeriodo(pedidosFiltradosPeriodo);
 
-    const linhas = pedidosFiltradosPeriodo.map(p => `
-        <tr>
-            <td style="padding: 6px; border-bottom: 1px solid #ddd;">#${p.id} (${escaparAdminRelatorios(p.data.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))})</td>
-            <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(p.cliente)}</td>
-            <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(p.forma)}</td>
-            <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(p.status)}</td>
-            <td style="padding: 6px; border-bottom: 1px solid #ddd; text-align: right;">${formatarMoedaRel(p.total)}</td>
-        </tr>
-    `).join('');
+    const linhas = pedidosFiltradosPeriodo.map(p => {
+        const dataObj = p.criadoEm ? new Date(p.criadoEm) : null;
+        const hora = dataObj && !isNaN(dataObj) ? dataObj.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        return `
+            <tr>
+                <td style="padding: 6px; border-bottom: 1px solid #ddd;">#${p.id} (${escaparAdminRelatorios(hora)})${p.ehBalcao ? ' 🏪' : ''}</td>
+                <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(p.cliente)}</td>
+                <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(NOMES_FORMA_RELATORIO[p.formaChave])}</td>
+                <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(p.status)}</td>
+                <td style="padding: 6px; border-bottom: 1px solid #ddd; text-align: right;">${formatarMoedaRelatorio(p.total)}</td>
+            </tr>
+        `;
+    }).join('');
 
     const periodoStr = dataInicioRelatorio === dataFimRelatorio
         ? formatarDataBr(dataInicioRelatorio)
@@ -435,14 +500,20 @@ function imprimirFechamentoDoDia() {
             <div class="recibo">
                 <h1>VR MODAS - FECHAMENTO DE CAIXA</h1>
                 <div class="sub">Período: ${escaparAdminRelatorios(periodoStr)} | Emissão: ${escaparAdminRelatorios(new Date().toLocaleString('pt-BR'))}</div>
+
                 <div class="totais">
-                    <div><strong>Faturamento Total Concluído:</strong> ${formatarMoedaRel(r.faturamento)}</div>
-                    <div><strong>Vendas Concluídas:</strong> ${r.concluidos} | <strong>Total de Peças:</strong> ${r.pecas} un | <strong>Ticket Médio:</strong> ${formatarMoedaRel(r.ticketMedio)}</div>
+                    <div><strong>Faturamento Total Concluído:</strong> ${formatarMoedaRelatorio(r.faturamento)}</div>
+                    <div><strong>Vendas Concluídas:</strong> ${r.concluidos} | <strong>Total de Peças:</strong> ${r.pecas} un</div>
                     <hr style="border: 0; border-top: 1px dashed #ccc; margin: 8px 0;">
-                    <div>• <strong>PIX:</strong> ${formatarMoedaRel(r.pix)}</div>
-                    <div>• <strong>Cartão de Crédito:</strong> ${formatarMoedaRel(r.credito)}</div>
-                    <div>• <strong>Cartão de Débito:</strong> ${formatarMoedaRel(r.debito)}</div>
+                    <div>• <strong>PIX:</strong> ${formatarMoedaRelatorio(r.pix)}</div>
+                    <div>• <strong>Cartão de Crédito:</strong> ${formatarMoedaRelatorio(r.credito)}</div>
+                    <div>• <strong>Cartão de Débito:</strong> ${formatarMoedaRelatorio(r.debito)}</div>
+                    <div>• <strong>Dinheiro:</strong> ${formatarMoedaRelatorio(r.dinheiro)}</div>
+                    <hr style="border: 0; border-top: 1px dashed #ccc; margin: 8px 0;">
+                    <div>🌐 <strong>Vendas no Site:</strong> ${formatarMoedaRelatorio(r.site)} (${r.qtdSite})</div>
+                    <div>🏪 <strong>Vendas no Balcão:</strong> ${formatarMoedaRelatorio(r.balcao)} (${r.qtdBalcao})</div>
                 </div>
+
                 <h3>Extrato de Vendas do Período</h3>
                 <table>
                     <thead>
@@ -456,12 +527,17 @@ function imprimirFechamentoDoDia() {
                     </thead>
                     <tbody>${linhas}</tbody>
                 </table>
+                <p style="font-size: 11px; color: #777; margin-top: 10px;">🏪 = venda no balcão (loja física). Só pedidos "Concluído" entram nos totais.</p>
             </div>
-            <script>window.onload = () => window.print();<\/script>
+            <script>window.onload = function () { window.print(); };<\/script>
         </body>
         </html>
     `);
     win.document.close();
 }
 
-// O relatório é carregado pelo core.js quando a aba é aberta
+document.addEventListener('DOMContentLoaded', () => {
+    // Só monta a tela; os dados carregam quando a aba "Relatórios" é aberta (core.js)
+    injetarEstruturaRelatorios();
+    definirIntervaloDatas('hoje');
+});

@@ -9,12 +9,20 @@ let filtroStatusPedidoAtivo = 'todos';
 let ultimoIdPedidoConhecido = null;
 let novosPedidosNaoVistos = 0;
 let timerMonitorPedidos = null;
+let alterandoStatusPedido = false;
 
 const INTERVALO_MONITOR_PEDIDOS_MS = 15000;
 
 // Funções de proteção compartilhadas (js/db.js)
 const escaparAdminPedidos = vrEscaparHtml;
 const urlImagemSeguraPedido = vrUrlImagemSegura;
+
+const NOMES_FORMA_PEDIDO = {
+    PIX: '💠 Pix',
+    CREDITO: '💳 Crédito',
+    DEBITO: '💳 Débito',
+    DINHEIRO: '💵 Dinheiro'
+};
 
 function podeGerirPedidos() {
     return typeof adminTemPermissao === 'function' ? adminTemPermissao('pedidos') : true;
@@ -24,7 +32,12 @@ function formatarMoedaPedido(valor) {
     return Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-// Lê itens e dados extras do pedido (antes repetido em 4 lugares)
+function nomeFormaPagamento(forma) {
+    const chave = String(forma || 'PIX').toUpperCase();
+    return NOMES_FORMA_PEDIDO[chave] || chave;
+}
+
+// Lê itens e dados extras do pedido
 function extrairDadosPedido(pedido) {
     let itens = [];
     let extra = {};
@@ -42,7 +55,8 @@ function extrairDadosPedido(pedido) {
     return {
         itens,
         extra,
-        formaPagamento: extra.forma_pagamento || pedido.forma_pagamento || 'PIX'
+        formaPagamento: extra.forma_pagamento || pedido.forma_pagamento || 'PIX',
+        ehBalcao: extra.origem === 'balcao' || extra.tipo_envio === 'balcao'
     };
 }
 
@@ -111,33 +125,22 @@ function linkWhatsCliente(numeroRaw, texto) {
     return `https://wa.me/${d}${texto ? `?text=${encodeURIComponent(texto)}` : ''}`;
 }
 
-// ==========================================================================
-// ESTOQUE: devolve (cancelamento) ou retira de novo (descancelamento)
-// ==========================================================================
-async function ajustarEstoqueDoPedido(pedido, sinal) {
-    const { itens } = extrairDadosPedido(pedido);
-    const somas = new Map();
-    itens.forEach(i => {
-        const id = parseInt(i.idProduto, 10);
-        const q = parseInt(i.quantidade, 10) || 0;
-        if (id > 0 && q > 0) somas.set(id, (somas.get(id) || 0) + q);
+// Chama a rota segura de estoque/pedidos no servidor
+async function chamarApiEstoque(corpo) {
+    const token = typeof obterTokenSessao === 'function' ? obterTokenSessao() : '';
+    const resposta = await fetch('/api/estoque', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(corpo)
     });
-    if (somas.size === 0) return true;
-
-    try {
-        const sql = await getSql();
-        for (const [id, q] of somas) {
-            if (sinal > 0) {
-                await sql`UPDATE produtos SET estoque = COALESCE(estoque, 0) + ${q} WHERE id = ${id};`;
-            } else {
-                await sql`UPDATE produtos SET estoque = GREATEST(0, COALESCE(estoque, 0) - ${q}) WHERE id = ${id};`;
-            }
-        }
-        return true;
-    } catch (e) {
-        console.warn('Não foi possível ajustar o estoque do pedido:', e.message);
-        return false;
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok || !dados.sucesso) {
+        throw new Error(dados.erro || `Erro ${resposta.status} no servidor.`);
     }
+    return dados;
 }
 
 // ==========================================================================
@@ -311,16 +314,19 @@ async function verificarNovosPedidosEmSegundoPlano() {
         }
         if (maiorIdAtual <= ultimoIdPedidoConhecido) return;
 
-        // Baixa SOMENTE os pedidos novos
         const recemChegados = await sql`
             SELECT * FROM pedidos WHERE id > ${ultimoIdPedidoConhecido} ORDER BY id DESC;
         `;
         ultimoIdPedidoConhecido = maiorIdAtual;
         if (!Array.isArray(recemChegados) || recemChegados.length === 0) return;
 
-        novosPedidosNaoVistos += recemChegados.length;
-        atualizarBadgePedidosMenu();
-        dispararNotificacaoCelularNovoPedido(recemChegados[0]);
+        // Vendas do balcão não disparam alerta (foram feitas pela própria loja)
+        const doSite = recemChegados.filter(p => !extrairDadosPedido(p).ehBalcao);
+        if (doSite.length > 0) {
+            novosPedidosNaoVistos += doSite.length;
+            atualizarBadgePedidosMenu();
+            dispararNotificacaoCelularNovoPedido(doSite[0]);
+        }
 
         if (listaPedidosCarregada) {
             const idsExistentes = new Set(listaPedidosGeral.map(p => String(p.id)));
@@ -433,18 +439,22 @@ function filtrarERenderizarTabelaPedidos() {
         const dataFmt = dataObj && !isNaN(dataObj) ? dataObj.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
         const clienteNome = escaparAdminPedidos(p.cliente_nome || 'Cliente');
 
-        const { itens, formaPagamento } = extrairDadosPedido(p);
+        const { itens, formaPagamento, ehBalcao } = extrairDadosPedido(p);
         const resumoItens = escaparAdminPedidos(itens.map(i => `${i.quantidade || 1}x ${i.nome}`).join(', ') || 'Ver peças');
-        const formaPagSegura = escaparAdminPedidos(formaPagamento);
+        const formaPagSegura = escaparAdminPedidos(nomeFormaPagamento(formaPagamento));
         const statusAtual = normalizarStatus(p.status);
+        const seloBalcao = ehBalcao
+            ? '<span style="font-size: 10px; padding: 1px 6px; border-radius: 3px; background: rgba(76,175,80,0.15); color: #66bb6a; border: 1px solid rgba(76,175,80,0.4); font-weight: 700;">🏪 Balcão</span>'
+            : '';
 
         return `
             <tr>
                 <td style="flex: 1; min-width: 0; text-align: left;">
-                    <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px;">
+                    <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px; flex-wrap: wrap;">
                         <button type="button" onclick="abrirModalDetalhesPedido(${idPed})" style="background: none; border: none; padding: 0; cursor: pointer; color: var(--dourado, #d4af37); font-weight: 700; font-size: 12.5px; text-decoration: underline;">#${idPed}</button>
                         <span style="color: #777; font-size: 11px;">• ${escaparAdminPedidos(dataFmt)}</span>
-                        <span style="font-size: 10px; padding: 1px 5px; border-radius: 3px; background: #222; color: #aaa; text-transform: uppercase;">${formaPagSegura}</span>
+                        <span style="font-size: 10px; padding: 1px 5px; border-radius: 3px; background: #222; color: #aaa;">${formaPagSegura}</span>
+                        ${seloBalcao}
                     </div>
                     <div onclick="abrirModalDetalhesPedido(${idPed})" style="cursor: pointer; font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${clienteNome}</div>
                     <div onclick="abrirModalDetalhesPedido(${idPed})" style="cursor: pointer; font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${resumoItens}</div>
@@ -483,7 +493,7 @@ function abrirModalDetalhesPedido(idPedido) {
     const modal = document.getElementById('modal-detalhes-pedido');
     if (!modal) return;
 
-    const { itens, extra: dadosExtra, formaPagamento } = extrairDadosPedido(pedido);
+    const { itens, extra: dadosExtra, formaPagamento, ehBalcao } = extrairDadosPedido(pedido);
 
     const idPedNum = parseInt(pedido.id, 10);
     const dataObj = pedido.criado_em ? new Date(pedido.criado_em) : null;
@@ -491,11 +501,11 @@ function abrirModalDetalhesPedido(idPedido) {
     const telefone = pedido.cliente_telefone || pedido.cliente_whatsapp || '';
     const statusAtual = normalizarStatus(pedido.status);
     const enderecoLimpo = tratarEnderecoVisual(dadosExtra.endereco_entrega || pedido.endereco);
-    const ehRetirada = dadosExtra.tipo_envio === 'retirada' || String(enderecoLimpo).toLowerCase().includes('retirada');
+    const ehRetirada = !ehBalcao && (dadosExtra.tipo_envio === 'retirada' || String(enderecoLimpo).toLowerCase().includes('retirada'));
 
     const clienteNomeSeguro = escaparAdminPedidos(pedido.cliente_nome || 'Cliente');
     const enderecoSeguro = escaparAdminPedidos(enderecoLimpo);
-    const formaPagSegura = escaparAdminPedidos(formaPagamento);
+    const formaPagSegura = escaparAdminPedidos(nomeFormaPagamento(formaPagamento));
 
     const linkWhats = linkWhatsCliente(telefone);
     const linkNotificacaoWhats = linkWhatsCliente(
@@ -531,6 +541,41 @@ function abrirModalDetalhesPedido(idPedido) {
         <button type="button" onclick="alterarStatusPeloModal(${idPedNum}, '${valor}')" style="flex: 1; white-space: nowrap; padding: 8px 10px; border-radius: 6px; border: 1px solid ${statusAtual === chave ? corAtiva : '#262626'}; background: ${statusAtual === chave ? corAtiva : '#181818'}; color: ${statusAtual === chave ? '#000' : '#aaa'}; font-size: 11px; font-weight: 700; cursor: pointer;">${rotulo}</button>
     `;
 
+    // Bloco de entrega OU de venda no balcão
+    let blocoEntrega;
+    if (ehBalcao) {
+        blocoEntrega = `
+            <div style="border-top: 1px solid #242424; padding-top: 10px; display: flex; gap: 8px; align-items: flex-start;">
+                <span style="font-size: 16px; line-height: 1.2;">🏪</span>
+                <div>
+                    <strong style="color: #ddd; font-size: 11.5px; display: block;">Venda no Balcão (loja física)</strong>
+                    ${dadosExtra.vendedor ? `<p style="margin: 2px 0 0 0; color: #aaa; font-size: 11.5px;">Vendido por: ${escaparAdminPedidos(dadosExtra.vendedor)}</p>` : ''}
+                    ${Number(dadosExtra.desconto_aplicado) > 0 ? `<p style="margin: 2px 0 0 0; color: #aaa; font-size: 11.5px;">Desconto: ${formatarMoedaPedido(dadosExtra.desconto_aplicado)}</p>` : ''}
+                </div>
+            </div>
+        `;
+    } else {
+        blocoEntrega = `
+            <div style="border-top: 1px solid #242424; padding-top: 10px;">
+                <div style="display: flex; gap: 8px; align-items: flex-start; margin-bottom: 10px;">
+                    <span style="font-size: 16px; line-height: 1.2;">${ehRetirada ? '🏬' : '📍'}</span>
+                    <div style="flex: 1; min-width: 0;">
+                        <strong style="color: #ddd; font-size: 11.5px; display: block;">${ehRetirada ? 'Retirada no Ponto Físico' : 'Entrega em Domicílio'}</strong>
+                        <p style="margin: 2px 0 0 0; color: #aaa; font-size: 11.5px; line-height: 1.4;">${enderecoSeguro}</p>
+                    </div>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    ${!ehRetirada ? `
+                        <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoLimpo)}" target="_blank" rel="noopener noreferrer" style="flex: 1; background: #202020; border: 1px solid #383838; color: #4fc3f7; padding: 7px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;">🗺️ Ver no Mapa / GPS</a>
+                    ` : `
+                        <span style="font-size: 11px; color: #777; flex: 1; display: flex; align-items: center;">Cliente fará a retirada no balcão.</span>
+                    `}
+                    <button type="button" id="btn-copiar-end-${idPedNum}" data-endereco="${enderecoSeguro}" onclick="copiarEnderecoSeguro('btn-copiar-end-${idPedNum}')" style="background: #202020; border: 1px solid #383838; color: #fff; padding: 7px 12px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">📋 Copiar</button>
+                </div>
+            </div>
+        `;
+    }
+
     modal.style.cssText = `
         display: flex; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.82); z-index: 10000;
         align-items: flex-end; justify-content: center; backdrop-filter: blur(6px);
@@ -545,9 +590,10 @@ function abrirModalDetalhesPedido(idPedido) {
 
             <div style="padding: 10px 18px 14px 18px; border-bottom: 1px solid #222; display: flex; justify-content: space-between; align-items: center;">
                 <div>
-                    <div style="display: flex; align-items: center; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                         <h3 style="margin: 0; font-size: 17px; font-weight: 800; color: #fff;">Pedido #${idPedNum}</h3>
-                        <span style="font-size: 10.5px; padding: 2px 7px; border-radius: 12px; background: rgba(212, 175, 55, 0.15); color: var(--dourado, #d4af37); border: 1px solid var(--dourado, #d4af37); font-weight: 700; text-transform: uppercase;">${formaPagSegura}</span>
+                        <span style="font-size: 10.5px; padding: 2px 7px; border-radius: 12px; background: rgba(212, 175, 55, 0.15); color: var(--dourado, #d4af37); border: 1px solid var(--dourado, #d4af37); font-weight: 700;">${formaPagSegura}</span>
+                        ${ehBalcao ? '<span style="font-size: 10.5px; padding: 2px 7px; border-radius: 12px; background: rgba(76,175,80,0.15); color: #66bb6a; border: 1px solid rgba(76,175,80,0.4); font-weight: 700;">🏪 Balcão</span>' : ''}
                     </div>
                     <small style="color: #777; font-size: 11px;">Realizado em: ${escaparAdminPedidos(dataFmt)}</small>
                 </div>
@@ -559,40 +605,22 @@ function abrirModalDetalhesPedido(idPedido) {
                 <div style="background: #171717; border: 1px solid #282828; border-radius: 10px; padding: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
                         <div>
-                            <span style="font-size: 10px; text-transform: uppercase; color: #777; font-weight: 700; letter-spacing: 0.5px;">Destinatário</span>
+                            <span style="font-size: 10px; text-transform: uppercase; color: #777; font-weight: 700; letter-spacing: 0.5px;">Cliente</span>
                             <div style="font-size: 14px; font-weight: 700; color: #fff; margin-top: 2px;">${clienteNomeSeguro}</div>
                         </div>
                         ${linkWhats ? `
                             <div style="display: flex; gap: 6px;">
-                                <a href="${escaparAdminPedidos(linkNotificacaoWhats)}" target="_blank" rel="noopener noreferrer" title="Enviar Notificação" style="background: #18281b; border: 1px solid #284e2e; color: #4cd137; padding: 6px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">📢 Notificar</a>
+                                ${!ehBalcao ? `<a href="${escaparAdminPedidos(linkNotificacaoWhats)}" target="_blank" rel="noopener noreferrer" title="Enviar Notificação" style="background: #18281b; border: 1px solid #284e2e; color: #4cd137; padding: 6px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">📢 Notificar</a>` : ''}
                                 <a href="${escaparAdminPedidos(linkWhats)}" target="_blank" rel="noopener noreferrer" title="Abrir Conversa" style="background: #1e3820; border: 1px solid #2d6632; color: #4cd137; padding: 6px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">💬 Conversar</a>
                             </div>
                         ` : ''}
                     </div>
-
-                    <div style="border-top: 1px solid #242424; padding-top: 10px;">
-                        <div style="display: flex; gap: 8px; align-items: flex-start; margin-bottom: 10px;">
-                            <span style="font-size: 16px; line-height: 1.2;">${ehRetirada ? '🏬' : '📍'}</span>
-                            <div style="flex: 1; min-width: 0;">
-                                <strong style="color: #ddd; font-size: 11.5px; display: block;">${ehRetirada ? 'Retirada no Ponto Físico' : 'Entrega em Domicílio'}</strong>
-                                <p style="margin: 2px 0 0 0; color: #aaa; font-size: 11.5px; line-height: 1.4;">${enderecoSeguro}</p>
-                            </div>
-                        </div>
-
-                        <div style="display: flex; gap: 8px;">
-                            ${!ehRetirada ? `
-                                <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoLimpo)}" target="_blank" rel="noopener noreferrer" style="flex: 1; background: #202020; border: 1px solid #383838; color: #4fc3f7; padding: 7px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;">🗺️ Ver no Mapa / GPS</a>
-                            ` : `
-                                <span style="font-size: 11px; color: #777; flex: 1; display: flex; align-items: center;">Cliente fará a retirada no balcão.</span>
-                            `}
-                            <button type="button" id="btn-copiar-end-${idPedNum}" data-endereco="${enderecoSeguro}" onclick="copiarEnderecoSeguro('btn-copiar-end-${idPedNum}')" style="background: #202020; border: 1px solid #383838; color: #fff; padding: 7px 12px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">📋 Copiar</button>
-                        </div>
-                    </div>
+                    ${blocoEntrega}
                 </div>
 
                 <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <span style="font-size: 11px; text-transform: uppercase; color: #888; font-weight: 700; letter-spacing: 0.5px;">Peças Selecionadas</span>
+                        <span style="font-size: 11px; text-transform: uppercase; color: #888; font-weight: 700; letter-spacing: 0.5px;">Peças</span>
                         <span style="font-size: 11px; color: #666;">${itens.length} produto(s)</span>
                     </div>
                     <div style="display: flex; flex-direction: column; gap: 8px;">${itensHtml}</div>
@@ -641,7 +669,6 @@ function fecharModalDetalhesPedido() {
 }
 window.fecharModalDetalhesPedido = fecharModalDetalhesPedido;
 
-// Esc fecha o detalhe do pedido
 document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     const modal = document.getElementById('modal-detalhes-pedido');
@@ -649,39 +676,35 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ==========================================================================
-// STATUS (com devolução de estoque no cancelamento)
+// STATUS E EXCLUSÃO (estoque ajustado pelo SERVIDOR)
 // ==========================================================================
 async function atualizarStatusPedidoAdmin(idPedido, novoStatus) {
+    if (alterandoStatusPedido) return;
+
     const pedido = listaPedidosGeral.find(p => String(p.id) === String(idPedido));
+    if (pedido && pedido.status === novoStatus) return;
+
     const antes = normalizarStatus(pedido && pedido.status);
     const depois = normalizarStatus(novoStatus);
 
-    if (pedido && pedido.status === novoStatus) return;
-
     if (depois === 'cancelado' && antes !== 'cancelado') {
-        if (!confirm(`Cancelar o pedido #${idPedido}? As peças voltarão automaticamente para o estoque.`)) {
-            filtrarERenderizarTabelaPedidos(); // devolve o seletor ao status anterior
+        if (!confirm(`Cancelar o pedido #${idPedido}? As peças voltarão automaticamente para o estoque (inclusive a cor).`)) {
+            filtrarERenderizarTabelaPedidos();
             return;
         }
     }
 
+    alterandoStatusPedido = true;
     try {
-        const sql = await getSql();
-        await sql`UPDATE pedidos SET status = ${novoStatus} WHERE id = ${parseInt(idPedido, 10)};`;
+        const resultado = await chamarApiEstoque({
+            acao: 'alterar_status',
+            pedidoId: parseInt(idPedido, 10),
+            status: novoStatus
+        });
 
-        if (pedido) {
-            let estoqueOk = true;
-            if (depois === 'cancelado' && antes !== 'cancelado') {
-                estoqueOk = await ajustarEstoqueDoPedido(pedido, +1);
-            } else if (antes === 'cancelado' && depois !== 'cancelado') {
-                estoqueOk = await ajustarEstoqueDoPedido(pedido, -1);
-            }
-            pedido.status = novoStatus;
-
-            if (!estoqueOk) {
-                alert('Status atualizado, mas o estoque não foi ajustado (sua conta não tem permissão de Produtos). Ajuste o estoque manualmente.');
-            }
-        }
+        if (pedido) pedido.status = resultado.status;
+        if (resultado.aviso) alert(resultado.aviso);
+        if (resultado.estoqueAjustado && typeof sincronizarProdutosNeon === 'function') sincronizarProdutosNeon(true);
 
         atualizarContadoresStatusPedidos(listaPedidosGeral);
         filtrarERenderizarTabelaPedidos();
@@ -690,8 +713,10 @@ async function atualizarStatusPedidoAdmin(idPedido, novoStatus) {
         if (dashboardVisivel && typeof atualizarDashboard === 'function') atualizarDashboard();
     } catch (e) {
         console.error('Erro ao atualizar status do pedido:', e);
-        alert('Falha ao atualizar status do pedido.');
+        alert(e.message || 'Falha ao atualizar status do pedido.');
         filtrarERenderizarTabelaPedidos();
+    } finally {
+        alterandoStatusPedido = false;
     }
 }
 window.atualizarStatusPedidoAdmin = atualizarStatusPedidoAdmin;
@@ -699,28 +724,24 @@ window.atualizarStatusPedidoAdmin = atualizarStatusPedidoAdmin;
 async function excluirPedidoAdmin(idPedido) {
     const pedido = listaPedidosGeral.find(p => String(p.id) === String(idPedido));
     const status = normalizarStatus(pedido && pedido.status);
-    const devolveEstoque = pedido && (status === 'pendente' || status === 'separacao');
+    const devolveEstoque = status === 'pendente' || status === 'separacao';
 
     const aviso = devolveEstoque
         ? `Excluir o pedido #${idPedido}? As peças voltarão para o estoque.`
-        : `Deseja realmente excluir o pedido #${idPedido}?`;
+        : `Deseja realmente excluir o pedido #${idPedido}? Esta ação não pode ser desfeita.`;
     if (!confirm(aviso)) return;
 
     try {
-        const sql = await getSql();
-        await sql`DELETE FROM pedidos WHERE id = ${parseInt(idPedido, 10)};`;
-
-        if (devolveEstoque) {
-            const ok = await ajustarEstoqueDoPedido(pedido, +1);
-            if (!ok) alert('Pedido excluído, mas o estoque não foi devolvido (sem permissão de Produtos).');
-        }
+        const resultado = await chamarApiEstoque({ acao: 'excluir_pedido', pedidoId: parseInt(idPedido, 10) });
+        if (resultado.aviso) alert(resultado.aviso);
+        if (resultado.estoqueDevolvido && typeof sincronizarProdutosNeon === 'function') sincronizarProdutosNeon(true);
 
         listaPedidosGeral = listaPedidosGeral.filter(p => String(p.id) !== String(idPedido));
         atualizarContadoresStatusPedidos(listaPedidosGeral);
         filtrarERenderizarTabelaPedidos();
     } catch (e) {
         console.error('Erro ao excluir pedido:', e);
-        alert('Falha ao excluir pedido.');
+        alert(e.message || 'Falha ao excluir pedido.');
     }
 }
 window.excluirPedidoAdmin = excluirPedidoAdmin;
@@ -732,13 +753,14 @@ function imprimirComprovantePedido(idPedido) {
     const pedido = listaPedidosGeral.find(p => String(p.id) === String(idPedido));
     if (!pedido) return;
 
-    const { itens, extra: dadosExtra, formaPagamento } = extrairDadosPedido(pedido);
+    const { itens, extra: dadosExtra, formaPagamento, ehBalcao } = extrairDadosPedido(pedido);
 
     const idPedNum = parseInt(pedido.id, 10);
     const dataObj = pedido.criado_em ? new Date(pedido.criado_em) : new Date();
     const dataFmt = (isNaN(dataObj) ? new Date() : dataObj).toLocaleString('pt-BR');
     const endereco = tratarEnderecoVisual(dadosExtra.endereco_entrega || pedido.endereco);
     const whats = pedido.cliente_telefone || pedido.cliente_whatsapp || 'Não informado';
+    const modalidade = ehBalcao ? 'Venda no Balcão' : (dadosExtra.tipo_envio === 'retirada' ? 'Retirada na Loja' : 'Entrega em Domicílio');
 
     const janelaImp = window.open('', '_blank', 'width=800,height=900');
     if (!janelaImp) {
@@ -790,9 +812,10 @@ function imprimirComprovantePedido(idPedido) {
                 <div class="dados-bloco">
                     <div><strong>Cliente:</strong> ${escaparAdminPedidos(pedido.cliente_nome || 'Cliente')}</div>
                     <div><strong>Contato / Whats:</strong> ${escaparAdminPedidos(whats)}</div>
-                    <div><strong>Modalidade:</strong> ${dadosExtra.tipo_envio === 'retirada' ? 'Retirada na Loja' : 'Entrega em Domicílio'}</div>
-                    <div><strong>Endereço:</strong> ${escaparAdminPedidos(endereco)}</div>
-                    <div><strong>Pagamento:</strong> ${escaparAdminPedidos(formaPagamento)} | <strong>Status:</strong> ${escaparAdminPedidos(pedido.status || 'Pendente')}</div>
+                    <div><strong>Modalidade:</strong> ${modalidade}</div>
+                    ${ehBalcao ? '' : `<div><strong>Endereço:</strong> ${escaparAdminPedidos(endereco)}</div>`}
+                    <div><strong>Pagamento:</strong> ${escaparAdminPedidos(nomeFormaPagamento(formaPagamento).replace(/^\S+\s/, ''))} | <strong>Status:</strong> ${escaparAdminPedidos(pedido.status || 'Pendente')}</div>
+                    ${Number(dadosExtra.desconto_aplicado) > 0 ? `<div><strong>Desconto:</strong> ${formatarMoedaPedido(dadosExtra.desconto_aplicado)}</div>` : ''}
                 </div>
                 <table>
                     <thead>
