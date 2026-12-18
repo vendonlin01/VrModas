@@ -71,7 +71,7 @@ function lerPedidoRelatorio(p) {
     let origem = '';
 
     if (p.itens_resumo !== undefined) {
-        // Consulta leve: o banco já devolveu só nome + quantidade
+        // Consulta leve: o banco já devolveu nome, quantidade, cor e tamanho
         try {
             itens = typeof p.itens_resumo === 'string' ? JSON.parse(p.itens_resumo) : p.itens_resumo;
         } catch (e) {
@@ -108,6 +108,16 @@ function lerPedidoRelatorio(p) {
         concluido: statusNorm.includes('concluid') || statusNorm.includes('pago'),
         cancelado: statusNorm.includes('cancel')
     };
+}
+
+// Texto das peças: "1x Camisa Wover (Preto, Tam P)"
+function textoPecasRelatorio(itens, separador = ', ') {
+    return itens.map(i => {
+        const cor = i.cor && typeof i.cor === 'object' ? (i.cor.nome || i.cor.cor || '') : (i.cor || '');
+        const tam = i.tamanho && typeof i.tamanho === 'object' ? (i.tamanho.tamanho || '') : (i.tamanho || '');
+        const detalhes = [cor, tam ? `Tam ${tam}` : ''].filter(Boolean).join(', ');
+        return `${parseInt(i.quantidade, 10) || 1}x ${i.nome || 'Peça'}${detalhes ? ` (${detalhes})` : ''}`;
+    }).join(separador);
 }
 
 // Soma tudo do período (usado na tela E no fechamento impresso)
@@ -327,7 +337,12 @@ async function buscarPedidosPeriodo(sql, inicio, fim) {
                    itens::jsonb ->> 'forma_pagamento' AS forma_json,
                    itens::jsonb ->> 'origem' AS origem,
                    (
-                       SELECT COALESCE(jsonb_agg(jsonb_build_object('nome', e ->> 'nome', 'quantidade', e ->> 'quantidade')), '[]'::jsonb)
+                       SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                           'nome', e ->> 'nome',
+                           'quantidade', e ->> 'quantidade',
+                           'cor', e ->> 'cor',
+                           'tamanho', e ->> 'tamanho'
+                       )), '[]'::jsonb)
                        FROM jsonb_array_elements(
                            CASE WHEN jsonb_typeof(itens::jsonb) = 'array' THEN itens::jsonb
                                 ELSE COALESCE(itens::jsonb -> 'itens', '[]'::jsonb) END
@@ -402,7 +417,7 @@ async function carregarRelatorioDataSelecionada() {
                 ? `${dataObj.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} `
                 : '';
 
-            const resumoPecas = escaparAdminRelatorios(p.itens.map(i => `${i.quantidade || 1}x ${i.nome}`).join(', ') || 'Peça');
+            const resumoPecas = escaparAdminRelatorios(textoPecasRelatorio(p.itens) || 'Peça');
             const corBadge = p.cancelado ? '#ff4d4d' : (p.concluido ? '#4cd137' : '#e67e22');
             const bgBadge = p.cancelado ? 'rgba(255,77,77,0.1)' : (p.concluido ? 'rgba(76,209,55,0.1)' : 'rgba(230,126,34,0.1)');
             const seloBalcao = p.ehBalcao
@@ -459,9 +474,12 @@ function imprimirFechamentoDoDia() {
         const dataObj = p.criadoEm ? new Date(p.criadoEm) : null;
         const hora = dataObj && !isNaN(dataObj) ? dataObj.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
         return `
-            <tr>
+            <tr style="vertical-align: top;">
                 <td style="padding: 6px; border-bottom: 1px solid #ddd;">#${p.id} (${escaparAdminRelatorios(hora)})${p.ehBalcao ? ' 🏪' : ''}</td>
-                <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(p.cliente)}</td>
+                <td style="padding: 6px; border-bottom: 1px solid #ddd;">
+                    ${escaparAdminRelatorios(p.cliente)}
+                    ${p.itens.length ? `<br><small style="color: #555;">${p.itens.map(i => escaparAdminRelatorios(textoPecasRelatorio([i]))).join('<br>')}</small>` : ''}
+                </td>
                 <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(NOMES_FORMA_RELATORIO[p.formaChave])}</td>
                 <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(p.status)}</td>
                 <td style="padding: 6px; border-bottom: 1px solid #ddd; text-align: right;">${formatarMoedaRelatorio(p.total)}</td>
@@ -519,7 +537,7 @@ function imprimirFechamentoDoDia() {
                     <thead>
                         <tr>
                             <th>Pedido</th>
-                            <th>Cliente</th>
+                            <th>Cliente / Peças</th>
                             <th>Pagamento</th>
                             <th>Status</th>
                             <th style="text-align: right;">Valor</th>
