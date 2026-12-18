@@ -71,7 +71,7 @@ function lerPedidoRelatorio(p) {
     let origem = '';
 
     if (p.itens_resumo !== undefined) {
-        // Consulta leve: o banco já devolveu nome, quantidade, cor e tamanho
+        // Consulta leve: o banco já devolveu código, nome, quantidade, cor, tamanho e preço
         try {
             itens = typeof p.itens_resumo === 'string' ? JSON.parse(p.itens_resumo) : p.itens_resumo;
         } catch (e) {
@@ -341,7 +341,9 @@ async function buscarPedidosPeriodo(sql, inicio, fim) {
                            'nome', e ->> 'nome',
                            'quantidade', e ->> 'quantidade',
                            'cor', e ->> 'cor',
-                           'tamanho', e ->> 'tamanho'
+                           'tamanho', e ->> 'tamanho',
+                           'preco', e ->> 'preco',
+                           'idProduto', COALESCE(e ->> 'idProduto', e ->> 'id')
                        )), '[]'::jsonb)
                        FROM jsonb_array_elements(
                            CASE WHEN jsonb_typeof(itens::jsonb) = 'array' THEN itens::jsonb
@@ -462,6 +464,24 @@ async function carregarRelatorioDataSelecionada() {
 }
 window.carregarRelatorioDataSelecionada = carregarRelatorioDataSelecionada;
 
+// Separa os dados de uma peça (aceita os formatos antigos e novos)
+function dadosPecaRelatorio(i) {
+    const cor = i.cor && typeof i.cor === 'object' ? (i.cor.nome || i.cor.cor || '') : (i.cor || '');
+    const tam = i.tamanho && typeof i.tamanho === 'object' ? (i.tamanho.tamanho || '') : (i.tamanho || '');
+    const qtd = parseInt(i.quantidade, 10) || 1;
+    const preco = Number(i.preco) || 0;
+    const codigo = i.idProduto || i.id_produto || i.produto_id || i.id || '';
+    return {
+        codigo: codigo ? `#${codigo}` : '-',
+        nome: i.nome || 'Peça',
+        cor: cor || 'Padrão',
+        tamanho: tam || 'Único',
+        qtd,
+        preco,
+        subtotal: preco * qtd
+    };
+}
+
 function imprimirFechamentoDoDia() {
     if (!pedidosFiltradosPeriodo || pedidosFiltradosPeriodo.length === 0) {
         alert('Não há vendas no período selecionado para emitir fechamento.');
@@ -469,29 +489,93 @@ function imprimirFechamentoDoDia() {
     }
 
     const r = calcularResumoPeriodo(pedidosFiltradosPeriodo);
+    const esc = escaparAdminRelatorios;
+    const moeda = formatarMoedaRelatorio;
 
-    const linhas = pedidosFiltradosPeriodo.map(p => {
+    // 1) Cada venda com a tabela completa das peças
+    const blocosVendas = pedidosFiltradosPeriodo.map(p => {
         const dataObj = p.criadoEm ? new Date(p.criadoEm) : null;
-        const hora = dataObj && !isNaN(dataObj) ? dataObj.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        const dataHora = dataObj && !isNaN(dataObj)
+            ? dataObj.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+            : '';
+        const pecas = p.itens.map(dadosPecaRelatorio);
+
+        const linhasPecas = pecas.length
+            ? pecas.map(d => `
+                <tr>
+                    <td>${esc(d.codigo)}</td>
+                    <td>${esc(d.nome)}</td>
+                    <td>${esc(d.cor)}</td>
+                    <td class="c">${esc(d.tamanho)}</td>
+                    <td class="c">${d.qtd}</td>
+                    <td class="d">${d.preco ? moeda(d.preco) : '-'}</td>
+                    <td class="d">${d.preco ? moeda(d.subtotal) : '-'}</td>
+                </tr>
+            `).join('')
+            : '<tr><td colspan="7" style="color:#888;">Peças não descritas neste pedido.</td></tr>';
+
+        const somaPecas = pecas.reduce((acc, d) => acc + d.subtotal, 0);
+        const desconto = somaPecas > p.total + 0.009 ? somaPecas - p.total : 0;
+
         return `
-            <tr style="vertical-align: top;">
-                <td style="padding: 6px; border-bottom: 1px solid #ddd;">#${p.id} (${escaparAdminRelatorios(hora)})${p.ehBalcao ? ' 🏪' : ''}</td>
-                <td style="padding: 6px; border-bottom: 1px solid #ddd;">
-                    ${escaparAdminRelatorios(p.cliente)}
-                    ${p.itens.length ? `<br><small style="color: #555;">${p.itens.map(i => escaparAdminRelatorios(textoPecasRelatorio([i]))).join('<br>')}</small>` : ''}
-                </td>
-                <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(NOMES_FORMA_RELATORIO[p.formaChave])}</td>
-                <td style="padding: 6px; border-bottom: 1px solid #ddd;">${escaparAdminRelatorios(p.status)}</td>
-                <td style="padding: 6px; border-bottom: 1px solid #ddd; text-align: right;">${formatarMoedaRelatorio(p.total)}</td>
-            </tr>
+            <div class="venda ${p.cancelado ? 'cancelada' : ''}">
+                <div class="venda-topo">
+                    <span><strong>Pedido #${p.id}</strong> • ${esc(dataHora)} • ${p.ehBalcao ? '🏪 Balcão' : '🌐 Site'}</span>
+                    <span><strong>${moeda(p.total)}</strong></span>
+                </div>
+                <div class="venda-info">
+                    Cliente: <strong>${esc(p.cliente)}</strong> &nbsp;|&nbsp;
+                    Pagamento: <strong>${esc(NOMES_FORMA_RELATORIO[p.formaChave])}</strong> &nbsp;|&nbsp;
+                    Status: <strong>${esc(p.status)}</strong>
+                    ${desconto > 0 ? ` &nbsp;|&nbsp; Desconto/Frete: <strong>${moeda(desconto)}</strong>` : ''}
+                </div>
+                <table class="pecas">
+                    <thead>
+                        <tr>
+                            <th>Cód.</th>
+                            <th>Produto</th>
+                            <th>Cor</th>
+                            <th class="c">Tam.</th>
+                            <th class="c">Qtd</th>
+                            <th class="d">Valor un.</th>
+                            <th class="d">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>${linhasPecas}</tbody>
+                </table>
+            </div>
         `;
     }).join('');
+
+    // 2) Resumo das peças vendidas (só pedidos concluídos)
+    const mapaPecas = {};
+    pedidosFiltradosPeriodo.filter(p => p.concluido).forEach(p => {
+        p.itens.map(dadosPecaRelatorio).forEach(d => {
+            const chave = `${d.codigo}|${d.nome}|${d.cor}|${d.tamanho}`;
+            if (!mapaPecas[chave]) mapaPecas[chave] = { ...d, qtd: 0, subtotal: 0 };
+            mapaPecas[chave].qtd += d.qtd;
+            mapaPecas[chave].subtotal += d.subtotal;
+        });
+    });
+    const resumoPecas = Object.values(mapaPecas).sort((a, b) => b.qtd - a.qtd);
+    const linhasResumo = resumoPecas.length
+        ? resumoPecas.map(d => `
+            <tr>
+                <td>${esc(d.codigo)}</td>
+                <td>${esc(d.nome)}</td>
+                <td>${esc(d.cor)}</td>
+                <td class="c">${esc(d.tamanho)}</td>
+                <td class="c">${d.qtd}</td>
+                <td class="d">${d.subtotal ? moeda(d.subtotal) : '-'}</td>
+            </tr>
+        `).join('')
+        : '<tr><td colspan="6" style="color:#888;">Nenhuma peça em pedidos concluídos.</td></tr>';
 
     const periodoStr = dataInicioRelatorio === dataFimRelatorio
         ? formatarDataBr(dataInicioRelatorio)
         : `${formatarDataBr(dataInicioRelatorio)} até ${formatarDataBr(dataFimRelatorio)}`;
 
-    const win = window.open('', '_blank', 'width=780,height=900');
+    const win = window.open('', '_blank', 'width=900,height=900');
     if (!win) {
         alert('Permita pop-ups no navegador para imprimir o fechamento.');
         return;
@@ -502,50 +586,63 @@ function imprimirFechamentoDoDia() {
         <html lang="pt-BR">
         <head>
             <meta charset="UTF-8">
-            <title>Fechamento de Caixa - VR Modas - ${escaparAdminRelatorios(periodoStr)}</title>
+            <title>Fechamento de Caixa - VR Modas - ${esc(periodoStr)}</title>
             <style>
-                body { font-family: 'Helvetica Neue', Arial, sans-serif; padding: 25px; color: #111; font-size: 13px; }
-                .recibo { max-width: 520px; margin: 0 auto; border: 1px solid #ccc; padding: 20px; border-radius: 6px; }
+                body { font-family: 'Helvetica Neue', Arial, sans-serif; padding: 25px; color: #111; font-size: 12.5px; }
+                .recibo { max-width: 760px; margin: 0 auto; border: 1px solid #ccc; padding: 20px; border-radius: 6px; }
                 h1 { margin: 0; font-size: 20px; text-align: center; }
+                h3 { margin: 18px 0 8px 0; font-size: 14px; border-bottom: 2px solid #111; padding-bottom: 4px; }
                 .sub { text-align: center; color: #666; font-size: 12px; margin-top: 4px; margin-bottom: 16px; }
-                .totais { background: #f8f8f8; padding: 12px; border: 1px solid #e0e0e0; border-radius: 6px; margin-bottom: 16px; line-height: 1.6; }
-                table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
-                th { text-align: left; background: #eee; padding: 6px; border-bottom: 2px solid #ccc; }
-                @media print { body { padding: 0; } .recibo { border: none; } }
+                .totais { background: #f8f8f8; padding: 12px; border: 1px solid #e0e0e0; border-radius: 6px; line-height: 1.6; }
+                table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+                th { text-align: left; background: #eee; padding: 5px 6px; border-bottom: 1px solid #ccc; }
+                td { padding: 5px 6px; border-bottom: 1px solid #e5e5e5; }
+                .c { text-align: center; }
+                .d { text-align: right; white-space: nowrap; }
+                .venda { border: 1px solid #ddd; border-radius: 6px; padding: 10px; margin-bottom: 10px; page-break-inside: avoid; }
+                .venda.cancelada { opacity: 0.55; }
+                .venda-topo { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 4px; }
+                .venda-info { font-size: 11.5px; color: #444; margin-bottom: 8px; }
+                @media print { body { padding: 0; } .recibo { border: none; padding: 0; } }
             </style>
         </head>
         <body>
             <div class="recibo">
                 <h1>VR MODAS - FECHAMENTO DE CAIXA</h1>
-                <div class="sub">Período: ${escaparAdminRelatorios(periodoStr)} | Emissão: ${escaparAdminRelatorios(new Date().toLocaleString('pt-BR'))}</div>
+                <div class="sub">Período: ${esc(periodoStr)} | Emissão: ${esc(new Date().toLocaleString('pt-BR'))}</div>
 
                 <div class="totais">
-                    <div><strong>Faturamento Total Concluído:</strong> ${formatarMoedaRelatorio(r.faturamento)}</div>
-                    <div><strong>Vendas Concluídas:</strong> ${r.concluidos} | <strong>Total de Peças:</strong> ${r.pecas} un</div>
+                    <div><strong>Faturamento Total Concluído:</strong> ${moeda(r.faturamento)}</div>
+                    <div><strong>Vendas Concluídas:</strong> ${r.concluidos} | <strong>Total de Peças:</strong> ${r.pecas} un | <strong>Ticket Médio:</strong> ${moeda(r.ticketMedio)}</div>
                     <hr style="border: 0; border-top: 1px dashed #ccc; margin: 8px 0;">
-                    <div>• <strong>PIX:</strong> ${formatarMoedaRelatorio(r.pix)}</div>
-                    <div>• <strong>Cartão de Crédito:</strong> ${formatarMoedaRelatorio(r.credito)}</div>
-                    <div>• <strong>Cartão de Débito:</strong> ${formatarMoedaRelatorio(r.debito)}</div>
-                    <div>• <strong>Dinheiro:</strong> ${formatarMoedaRelatorio(r.dinheiro)}</div>
+                    <div>• <strong>PIX:</strong> ${moeda(r.pix)}</div>
+                    <div>• <strong>Cartão de Crédito:</strong> ${moeda(r.credito)}</div>
+                    <div>• <strong>Cartão de Débito:</strong> ${moeda(r.debito)}</div>
+                    <div>• <strong>Dinheiro:</strong> ${moeda(r.dinheiro)}</div>
                     <hr style="border: 0; border-top: 1px dashed #ccc; margin: 8px 0;">
-                    <div>🌐 <strong>Vendas no Site:</strong> ${formatarMoedaRelatorio(r.site)} (${r.qtdSite})</div>
-                    <div>🏪 <strong>Vendas no Balcão:</strong> ${formatarMoedaRelatorio(r.balcao)} (${r.qtdBalcao})</div>
+                    <div>🌐 <strong>Vendas no Site:</strong> ${moeda(r.site)} (${r.qtdSite})</div>
+                    <div>🏪 <strong>Vendas no Balcão:</strong> ${moeda(r.balcao)} (${r.qtdBalcao})</div>
                 </div>
 
-                <h3>Extrato de Vendas do Período</h3>
+                <h3>👗 Peças Vendidas no Período (pedidos concluídos)</h3>
                 <table>
                     <thead>
                         <tr>
-                            <th>Pedido</th>
-                            <th>Cliente / Peças</th>
-                            <th>Pagamento</th>
-                            <th>Status</th>
-                            <th style="text-align: right;">Valor</th>
+                            <th>Cód.</th>
+                            <th>Produto</th>
+                            <th>Cor</th>
+                            <th class="c">Tam.</th>
+                            <th class="c">Qtd</th>
+                            <th class="d">Total</th>
                         </tr>
                     </thead>
-                    <tbody>${linhas}</tbody>
+                    <tbody>${linhasResumo}</tbody>
                 </table>
-                <p style="font-size: 11px; color: #777; margin-top: 10px;">🏪 = venda no balcão (loja física). Só pedidos "Concluído" entram nos totais.</p>
+
+                <h3>📦 Detalhe de Cada Venda</h3>
+                ${blocosVendas}
+
+                <p style="font-size: 11px; color: #777; margin-top: 10px;">Só pedidos "Concluído" entram nos totais. Pedidos cancelados aparecem apagados.</p>
             </div>
             <script>window.onload = function () { window.print(); };<\/script>
         </body>
