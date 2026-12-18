@@ -412,6 +412,14 @@ async function finalizarVendaBalcao() {
     if (!confirm(`Confirmar venda de ${moedaBalcao(total)} em ${nomeForma}?`)) return;
 
     finalizandoBalcao = true;
+    // Cópia das peças para o recibo (o carrinho é limpo depois da venda)
+    const itensDaVenda = carrinhoBalcao.map(i => ({
+        nome: i.nome,
+        cor: i.cor,
+        tamanho: i.tamanho,
+        quantidade: i.quantidade,
+        preco: i.preco
+    }));
     const btn = document.getElementById('btn-finalizar-balcao');
     if (btn) {
         btn.disabled = true;
@@ -451,8 +459,10 @@ async function finalizarVendaBalcao() {
         }
 
         const recebido = parseFloat(document.getElementById('balcao-recebido')?.value) || 0;
+        const itensServidor = Array.isArray(dados.itens) ? dados.itens : [];
         const vendaParaRecibo = {
             ...dados,
+            itens: itensServidor.length && itensServidor.every(i => i && i.nome) ? itensServidor : itensDaVenda,
             clienteNome: document.getElementById('balcao-cliente-nome')?.value.trim() || 'Cliente Balcão',
             recebido: formaPagamentoBalcao === 'DINHEIRO' ? recebido : 0
         };
@@ -486,7 +496,7 @@ function imprimirReciboBalcao(venda) {
     const linhas = (venda.itens || []).map(i => `
         <tr>
             <td style="padding:4px 0;">${escaparBalcao(i.quantidade)}x ${escaparBalcao(i.nome)}<br><small>${escaparBalcao(i.cor)} • Tam ${escaparBalcao(i.tamanho)}</small></td>
-            <td style="padding:4px 0; text-align:right; vertical-align:top;">${moedaBalcao(i.preco * i.quantidade)}</td>
+            <td style="padding:4px 0; text-align:right; vertical-align:top;">${moedaBalcao(Number(i.preco || 0) * (parseInt(i.quantidade, 10) || 1))}</td>
         </tr>
     `).join('');
 
@@ -511,7 +521,7 @@ function imprimirReciboBalcao(venda) {
         <body>
             <h1>VR MODAS</h1>
             <div class="centro">Venda no Balcão #${parseInt(venda.idPedido, 10)}</div>
-            <div class="centro">${escaparBalcao(new Date().toLocaleString('pt-BR'))}</div>
+            <div class="centro">${escaparBalcao((venda.criadoEm ? new Date(venda.criadoEm) : new Date()).toLocaleString('pt-BR'))}</div>
             <hr>
             <div>Cliente: ${escaparBalcao(venda.clienteNome)}</div>
             <hr>
@@ -535,6 +545,70 @@ function imprimirReciboBalcao(venda) {
 // ==========================================================================
 // VENDAS DE HOJE NO BALCÃO
 // ==========================================================================
+let vendasHojeBalcaoCache = [];
+
+// Lê a lista de peças devolvida pelo banco (texto ou já convertida)
+function lerItensVendaBalcao(raw) {
+    let lista = raw;
+    if (typeof lista === 'string') {
+        try { lista = JSON.parse(lista); } catch (e) { lista = []; }
+    }
+    return Array.isArray(lista) ? lista : [];
+}
+
+function resumoItensVendaBalcao(itens) {
+    return itens.map(i => {
+        const detalhes = [i.cor, i.tamanho ? `Tam ${i.tamanho}` : ''].filter(Boolean).join(', ');
+        return `${parseInt(i.quantidade, 10) || 1}x ${i.nome || 'Peça'}${detalhes ? ` (${detalhes})` : ''}`;
+    }).join(' • ');
+}
+
+async function buscarVendasRecentesBalcao(sql) {
+    try {
+        // Consulta leve: traz as peças sem as fotos
+        return await sql`
+            SELECT id, cliente_nome, total, status, criado_em,
+                   itens::jsonb ->> 'forma_pagamento' AS forma_pagamento,
+                   itens::jsonb ->> 'vendedor' AS vendedor,
+                   itens::jsonb ->> 'desconto_aplicado' AS desconto_aplicado,
+                   (
+                       SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                           'nome', e ->> 'nome',
+                           'quantidade', e ->> 'quantidade',
+                           'cor', e ->> 'cor',
+                           'tamanho', e ->> 'tamanho',
+                           'preco', e ->> 'preco'
+                       )), '[]'::jsonb)
+                       FROM jsonb_array_elements(COALESCE(itens::jsonb -> 'itens', '[]'::jsonb)) AS e
+                   ) AS lista_itens
+            FROM pedidos
+            WHERE itens::jsonb ->> 'origem' = 'balcao'
+              AND criado_em >= NOW() - INTERVAL '2 days'
+            ORDER BY id DESC;
+        `;
+    } catch (e) {
+        console.warn('Consulta leve das vendas de hoje indisponível, usando a completa:', e.message);
+        const linhas = await sql`
+            SELECT id, cliente_nome, total, status, criado_em, itens
+            FROM pedidos
+            WHERE itens::jsonb ->> 'origem' = 'balcao'
+              AND criado_em >= NOW() - INTERVAL '2 days'
+            ORDER BY id DESC;
+        `;
+        return (Array.isArray(linhas) ? linhas : []).map(v => {
+            let extra = {};
+            try { extra = typeof v.itens === 'string' ? JSON.parse(v.itens) : (v.itens || {}); } catch (err) { extra = {}; }
+            return {
+                ...v,
+                forma_pagamento: extra.forma_pagamento,
+                vendedor: extra.vendedor,
+                desconto_aplicado: extra.desconto_aplicado,
+                lista_itens: Array.isArray(extra.itens) ? extra.itens : []
+            };
+        });
+    }
+}
+
 async function carregarVendasHojeBalcao() {
     const caixa = document.getElementById('balcao-vendas-hoje');
     const totalEl = document.getElementById('balcao-total-hoje');
@@ -542,21 +616,15 @@ async function carregarVendasHojeBalcao() {
 
     try {
         const sql = await getSql();
-        const linhas = await sql`
-            SELECT id, cliente_nome, total, status, criado_em,
-                   itens::jsonb ->> 'forma_pagamento' AS forma_pagamento,
-                   itens::jsonb ->> 'vendedor' AS vendedor
-            FROM pedidos
-            WHERE itens::jsonb ->> 'origem' = 'balcao'
-              AND criado_em >= NOW() - INTERVAL '2 days'
-            ORDER BY id DESC;
-        `;
+        const linhas = await buscarVendasRecentesBalcao(sql);
 
         const hoje = new Date().toDateString();
         const vendasHoje = (Array.isArray(linhas) ? linhas : []).filter(v => {
             const d = new Date(v.criado_em);
             return !isNaN(d) && d.toDateString() === hoje;
-        });
+        }).map(v => ({ ...v, itensLidos: lerItensVendaBalcao(v.lista_itens) }));
+
+        vendasHojeBalcaoCache = vendasHoje;
 
         const somaHoje = vendasHoje
             .filter(v => !normalizarTextoBalcao(v.status).includes('cancel'))
@@ -569,16 +637,22 @@ async function carregarVendasHojeBalcao() {
         }
 
         caixa.innerHTML = vendasHoje.map(v => {
+            const idVenda = parseInt(v.id, 10);
             const cancelada = normalizarTextoBalcao(v.status).includes('cancel');
             const hora = new Date(v.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
             const forma = NOMES_FORMAS_BALCAO[String(v.forma_pagamento || '').toUpperCase()] || escaparBalcao(v.forma_pagamento || '');
+            const pecas = resumoItensVendaBalcao(v.itensLidos);
             return `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#141414; border:1px solid #242424; border-radius:6px; padding:8px 12px; ${cancelada ? 'opacity:0.5;' : ''}">
-                    <div style="min-width:0;">
-                        <div style="font-size:12px; color:#fff; font-weight:700;">#${parseInt(v.id, 10)} • ${escaparBalcao(hora)} • ${escaparBalcao(v.cliente_nome || 'Cliente Balcão')}</div>
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-size:12px; color:#fff; font-weight:700;">#${idVenda} • ${escaparBalcao(hora)} • ${escaparBalcao(v.cliente_nome || 'Cliente Balcão')}</div>
+                        <div style="font-size:11.5px; color:#ddd; margin:2px 0;">${pecas ? escaparBalcao(pecas) : '<span style="color:#777;">Peças não descritas</span>'}</div>
                         <div style="font-size:10.5px; color:#888;">${forma}${v.vendedor ? ` • por ${escaparBalcao(v.vendedor)}` : ''}${cancelada ? ' • CANCELADA' : ''}</div>
                     </div>
-                    <strong style="color:var(--dourado, #d4af37); font-size:13px; flex-shrink:0;">${moedaBalcao(v.total)}</strong>
+                    <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0;">
+                        <strong style="color:var(--dourado, #d4af37); font-size:13px;">${moedaBalcao(v.total)}</strong>
+                        <button type="button" class="btn-reimprimir-balcao" data-id="${idVenda}" title="Imprimir recibo" aria-label="Imprimir recibo da venda ${idVenda}" style="background:#1a1a1a; border:1px solid #444; color:#fff; padding:3px 8px; border-radius:4px; font-size:11px; cursor:pointer;">🖨️</button>
+                    </div>
                 </div>
             `;
         }).join('');
@@ -586,6 +660,34 @@ async function carregarVendasHojeBalcao() {
         console.error('Erro ao carregar vendas de hoje:', e);
         caixa.innerHTML = `<p style="color:#ff6b6b; font-size:12px; text-align:center; padding:14px 0; margin:0;">Falha ao carregar: ${escaparBalcao(e.message)}</p>`;
     }
+}
+
+// Reimprime o recibo de uma venda de hoje
+function reimprimirVendaBalcao(idVenda) {
+    const v = vendasHojeBalcaoCache.find(x => parseInt(x.id, 10) === idVenda);
+    if (!v) return;
+
+    const itens = v.itensLidos.map(i => ({
+        nome: i.nome || 'Peça',
+        cor: i.cor || 'Padrão',
+        tamanho: i.tamanho || 'Único',
+        quantidade: parseInt(i.quantidade, 10) || 1,
+        preco: Number(i.preco) || 0
+    }));
+    const total = Number(v.total) || 0;
+    const desconto = Number(v.desconto_aplicado) || 0;
+
+    imprimirReciboBalcao({
+        idPedido: idVenda,
+        criadoEm: v.criado_em,
+        itens,
+        subtotal: total + desconto,
+        desconto,
+        total,
+        formaPagamento: String(v.forma_pagamento || '').toUpperCase(),
+        clienteNome: v.cliente_nome || 'Cliente Balcão',
+        recebido: 0
+    });
 }
 
 // ==========================================================================
@@ -647,6 +749,12 @@ function configurarTelaBalcao() {
 
     document.querySelectorAll('.btn-forma-balcao').forEach(btn => {
         btn.addEventListener('click', () => selecionarFormaBalcao(btn.getAttribute('data-forma')));
+    });
+
+    // Vendas de hoje: reimprimir recibo
+    document.getElementById('balcao-vendas-hoje')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-reimprimir-balcao');
+        if (btn) reimprimirVendaBalcao(parseInt(btn.getAttribute('data-id'), 10));
     });
 
     document.getElementById('balcao-desconto')?.addEventListener('input', atualizarTotaisBalcao);
