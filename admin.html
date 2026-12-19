@@ -8,8 +8,9 @@
     <title>Painel do Lojista - VR Modas</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23111111'/><text x='50%' y='66%' font-family='Arial, sans-serif' font-weight='900' font-size='48' fill='%23d4af37' text-anchor='middle'>VR</text></svg>">
 
-    <link rel="stylesheet" href="./css/global.css">
-    <link rel="stylesheet" href="./css/admin.css">
+    <!-- O "?v=20261219" força o navegador a baixar a versão nova (veja a nota no fim do arquivo) -->
+    <link rel="stylesheet" href="./css/global.css?v=20261219">
+    <link rel="stylesheet" href="./css/admin.css?v=20261219">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
@@ -726,18 +727,21 @@
         </main>
     </div>
 
-    <!-- Módulos de Execução -->
-    <script src="js/admin/alerta-elegante.js"></script>
-    <script src="js/db.js"></script>
-    <script src="js/admin/core.js"></script>
-    <script src="js/admin/relatorios.js"></script>
-    <script src="js/admin/pedidos.js"></script>
-    <script src="js/admin/balcao.js"></script>
-    <script src="js/admin/produtos.js"></script>
-    <script src="js/admin/banners.js"></script>
-    <script src="js/admin/equipe.js"></script>
-    <script src="js/admin/configuracoes.js"></script>
-    <script src="js/admin/dashboard.js"></script>
+    <!-- Módulos de Execução
+         Depois de alterar algum arquivo .js ou .css, troque o número "v=20261219"
+         por um novo (ex: v=20261220) em TODAS as linhas: Ctrl+H no VS Code > Substituir tudo.
+         Assim o navegador baixa a versão nova na hora, sem precisar limpar o cache. -->
+    <script src="js/admin/alerta-elegante.js?v=20261219"></script>
+    <script src="js/db.js?v=20261219"></script>
+    <script src="js/admin/core.js?v=20261219"></script>
+    <script src="js/admin/relatorios.js?v=20261219"></script>
+    <script src="js/admin/pedidos.js?v=20261219"></script>
+    <script src="js/admin/balcao.js?v=20261219"></script>
+    <script src="js/admin/produtos.js?v=20261219"></script>
+    <script src="js/admin/banners.js?v=20261219"></script>
+    <script src="js/admin/equipe.js?v=20261219"></script>
+    <script src="js/admin/configuracoes.js?v=20261219"></script>
+    <script src="js/admin/dashboard.js?v=20261219"></script>
 
     <!-- Webhook automático + Logout -->
     <script>
